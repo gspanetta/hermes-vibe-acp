@@ -61,6 +61,16 @@ skip `bootstrap.sh` (it builds a venv you do not need) and do only this:
    or `VIBE_ACP_APPROVAL=allowlist` with `VIBE_ACP_APPROVAL_ALLOWLIST=...` for
    selected tools only.
 
+   An `export` only lasts for the current shell. To make it permanent, put it in
+   Hermes' own env file, which the CLI and the gateway load on start (its values
+   take precedence over shell exports):
+   ```bash
+   echo 'VIBE_ACP_APPROVAL=allow' >> ~/.hermes/.env
+   ```
+   Use `$HERMES_HOME/.env` if you set `HERMES_HOME`. The same file is the place
+   for `VIBE_ACP_MODEL` and the other `VIBE_ACP_*` variables. Restart a running
+   gateway afterwards; new `hermes` CLI calls pick it up right away.
+
 5. **Optional: default model.** Without `--model`, vibe uses its own
    `active_model`. To set the default from Hermes' side, and to get a model list
    in the picker even when vibe cannot be reached, set `VIBE_ACP_MODEL` (and
