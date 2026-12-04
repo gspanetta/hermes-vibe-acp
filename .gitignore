@@ -12,3 +12,6 @@ tests/frames-m3-*.jsonl
 
 # internal research (not published)
 references/
+
+# macOS Finder metadata
+.DS_Store
