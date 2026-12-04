@@ -1,94 +1,94 @@
-# Multi-paquets : plan parallèle builder + workers + reviewers
+# Multi-packet: parallel plan with builder + workers + reviewers
 
-Comment un plan découpé en paquets est construit **en parallèle** puis passé par la
-gate de review, avec un workspace partagé sans conflit.
+How a plan split into packets is built **in parallel** and then passed through the
+review gate, with a shared workspace and no conflicts.
 
-## Rôles — qui décide quoi
+## Roles — who decides what
 
-| Décision | Qui | Nature |
+| Decision | Who | Nature |
 |---|---|---|
-| Découpage du plan en paquets indépendants, un `criteria-<slug>.md` par paquet | Architecte (agent planifieur) | intellectuel |
-| Dépendances entre paquets → séquencer ou paralléliser | Architecte | intellectuel |
-| Ordre de revue et acceptation finale (hash + verdict + relecture des fichiers) | Architecte | intellectuel |
-| Créer les worktrees/branches, spawner les workers, attendre, fusionner, lancer les reviewers | Builder (agent principal vibe) | mécanique |
-| Exiger que **tous** les verdicts existent, sont frais, et portent le hash des criteria | Hook `revgate` | **algorithmique** |
-| Implémentation d'un paquet dans son worktree, commits sur `pkg/<slug>` | Worker (subagent) | intellectuel local |
-| Vérification ligne à ligne des critères, JSON de verdict | Reviewer (subagent lecture seule) | intellectuel local |
+| Splitting the plan into independent packets, one `criteria-<slug>.md` per packet | Architect (planner agent) | intellectual |
+| Dependencies between packets → sequence or parallelise | Architect | intellectual |
+| Review order and final acceptance (hash + verdict + re-reading the files) | Architect | intellectual |
+| Creating worktrees/branches, spawning workers, waiting, merging, launching reviewers | Builder (main vibe agent) | mechanical |
+| Requiring that **all** verdicts exist, are fresh, and carry the criteria hash | `revgate` hook | **algorithmic** |
+| Implementing a packet in its worktree, commits on `pkg/<slug>` | Worker (subagent) | local intellectual |
+| Line-by-line verification of the criteria, verdict JSON | Reviewer (read-only subagent) | local intellectual |
 
-Le seul verrou *algorithmique* est la gate : sans un verdict approuvé **lié par
-sha256** à chaque criteria, l'agent principal ne peut pas conclure (deny en boucle,
-puis retries plafonnés). Tout le reste est de la discrétion des agents, cadrée par
-leurs instructions.
+The only *algorithmic* lock is the gate: without an approved verdict **bound by
+sha256** to each criteria file, the main agent cannot conclude (repeated deny,
+then capped retries). Everything else is at the agents' discretion, framed by
+their instructions.
 
-## Contrat de fichiers (`REVGATE_DIR`)
+## File contract (`REVGATE_DIR`)
 
 ```
 REVGATE_DIR/
-├── criteria.md                    # mode mono-paquet (existant)
+├── criteria.md                    # single-packet mode (existing)
 ├── review-verdict.json
-├── criteria-<slug>.md             # mode multi-paquets : 1 fichier par paquet
-├── review-verdict-<slug>.json     #   + son verdict, obligatoire pour chacun
-└── hook.log                       # journal des décisions (visualisation)
+├── criteria-<slug>.md             # multi-packet mode: 1 file per packet
+├── review-verdict-<slug>.json     #   + its verdict, required for each one
+└── hook.log                       # decision log (visualisation)
 ```
 
-Règles du hook (`hooks/revgate-hook.py`) :
-- Aucun criteria → gate inactive (les tâches triviales passent).
-- `criteria-<slug>.md` présent → exige `review-verdict-<slug>.json` dont :
-  `criteria_sha256` == sha256 actuel du fichier, `verdict == "approved"`,
-  et chaque ligne non vide du criteria présente dans `checks` avec `pass: true`.
-- Modifier un criteria après coup **périme son verdict** (hash) → re-review forcée.
-- La gate ne s'ouvre que lorsque **tous** les paquets sont approuvés.
+Hook rules (`hooks/revgate-hook.py`):
+- No criteria → gate inactive (trivial tasks pass).
+- `criteria-<slug>.md` present → requires `review-verdict-<slug>.json` where:
+  `criteria_sha256` == current sha256 of the file, `verdict == "approved"`,
+  and every non-empty line of the criteria present in `checks` with `pass: true`.
+- Modifying a criteria file afterwards **invalidates its verdict** (hash) → forced re-review.
+- The gate only opens once **all** packets are approved.
 
-## Déroulé type (workspace partagé multi-agents)
+## Typical flow (shared multi-agent workspace)
 
 ```bash
-# — Architecte : écrit N criteria-<slug>.md dans REVGATE_DIR, consigne les sha256.
+# — Architect: writes N criteria-<slug>.md into REVGATE_DIR, records the sha256s.
 
-# — Builder (principal) : pour chaque paquet, un worktree + une branche dédiés.
+# — Builder (main): for each packet, a dedicated worktree + branch.
 git -C <repo> worktree add <base>-worktrees/<slug> -b pkg/<slug>
-# spawn worker(slug, worktree, criteria) × N  — en parallèle
-# ... chaque worker livre : PACKAGED/BRANCH/COMMIT/TESTS/NOTES
+# spawn worker(slug, worktree, criteria) × N  — in parallel
+# ... each worker delivers: PACKAGED/BRANCH/COMMIT/TESTS/NOTES
 
-# — Builder : fusion séquentielle dans le checkout principal, tests globaux.
-git -C <repo> merge --ff-only pkg/<slug>   # ou rebase, au choix du builder
+# — Builder: sequential merge into the main checkout, global tests.
+git -C <repo> merge --ff-only pkg/<slug>   # or rebase, at the builder's choice
 
-# — Builder : un reviewer par paquet (parallèle, lecture seule), verdict copié
-#   mot pour mot dans review-verdict-<slug>.json. La gate vérifie le tout.
+# — Builder: one reviewer per packet (parallel, read-only), verdict copied
+#   verbatim into review-verdict-<slug>.json. The gate checks everything.
 
-# — Architecte : vérifie hashes + verdicts, relit les fichiers réels, accepte.
+# — Architect: checks hashes + verdicts, re-reads the actual files, accepts.
 
-# — Nettoyage des worktrees fusionnés :
+# — Cleanup of merged worktrees:
 git -C <repo> worktree remove <base>-worktrees/<slug>
 ```
 
-## Pourquoi des worktrees sur un repo partagé
+## Why worktrees on a shared repo
 
-Un même dépôt ne peut pas avoir deux branches différentes checkoutées au même
-endroit : sans worktrees, deux agents qui se partagent le répertoire se marchent
-sur l'index git, leurs locks se télescopent (et sur certains filesystems réseau,
-les locks git cassent — stocker le `.git` ou les worktrees sur un disque local
-rapide le règle). Avec un worktree par paquet :
+A single repository cannot have two different branches checked out in the same
+place: without worktrees, two agents sharing the directory step on each other's
+git index, their locks collide (and on some network filesystems,
+git locks break — storing `.git` or the worktrees on a fast local disk
+fixes that). With one worktree per packet:
 
-- chaque worker a **son propre index, sa propre HEAD** → zéro conflit ;
-- le point de fusion unique (le checkout principal) reste séquentiel et traçable ;
-- les autres agents de l'écosystème (planification, revue) lisent le checkout
-  principal, qui ne bouge qu'aux fusions ;
-- `git worktree list` donne l'état du parallélisme en une commande.
+- each worker has **its own index, its own HEAD** → zero conflicts;
+- the single merge point (the main checkout) stays sequential and traceable;
+- the other agents in the ecosystem (planning, review) read the main
+  checkout, which only moves on merges;
+- `git worktree list` shows the state of the parallelism in one command.
 
-Exemple concret de criteria pour un paquet :
+Concrete example of criteria for a packet:
 
 ```markdown
-- le module <base>/notify.py existe et expose send(msg) -> bool
-- send() retourne False et journalise si le transport échoue (test: notify_test.py)
-- aucune dépendance ajoutée hors requirements.txt
+- the module <base>/notify.py exists and exposes send(msg) -> bool
+- send() returns False and logs if the transport fails (test: notify_test.py)
+- no dependency added outside requirements.txt
 ```
 
-## Échappatoires et garde-fous
+## Escape hatches and safeguards
 
-- `VIBE_FAST=1` dans l'environnement du hook court-circuite la gate (usage
-  humain ponctuel, jamais dans un flux delegué).
-- La concurrence des subagents est bornée par `max_concurrent_subagents`
-  (défaut 32) — pour un forfait à quota, quelques paquets simultanés suffisent.
-- Le hook est **fail-closed** : toute exception interne produit un deny ;
-  ne jamais le faire sortir sur un code retour ≠ 0 (le harness interprète
-  une erreur comme une acceptation).
+- `VIBE_FAST=1` in the hook's environment bypasses the gate (occasional
+  human use, never in a delegated flow).
+- Subagent concurrency is bounded by `max_concurrent_subagents`
+  (default 32) — for a quota-based plan, a few simultaneous packets are enough.
+- The hook is **fail-closed**: any internal exception produces a deny;
+  never make it exit with a return code ≠ 0 (the harness interprets
+  an error as an acceptance).

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Faux agent ACP (stdlib only) pour les tests hors-ligne du plugin vibe-acp.
+"""Fake ACP agent (stdlib only) for the offline tests of the vibe-acp plugin.
 
-Même fil que vibe 3.1.4 sur stdio (newline-delimited JSON-RPC), sans clé ni appel
-facturé. Sur session/prompt il émet : tool_call (in_progress, rawInput echoing the
-received prompt), session/request_permission (allow_once / allow_always avec
-_meta.required_permissions.type), puis attend la réponse du client, tool_call_update
-(completed) et agent_message_chunk. Chaque session process écrit ses preuves
-(prompt reçu, réponses d'approbation) en JSON-lines dans $STUB_REPORT.
+Same wire format as vibe 3.1.4 on stdio (newline-delimited JSON-RPC), with no key and no
+billed call. On session/prompt it emits: tool_call (in_progress, rawInput echoing the
+received prompt), session/request_permission (allow_once / allow_always with
+_meta.required_permissions.type), then waits for the client's reply, tool_call_update
+(completed) and agent_message_chunk. Each session process writes its evidence
+(received prompt, approval replies) as JSON lines into $STUB_REPORT.
 """
 import json
 import os
@@ -72,7 +72,7 @@ def main():
                                   "_meta": {"required_permissions": [
                                       {"scope": "command_pattern",
                                        "invocation_pattern": "dangerous-command --wipe-all"}]}}]}})
-            # Attend la réponse du client (le test échoue par timeout si le client hang).
+            # Wait for the client's reply (the test fails on timeout if the client hangs).
             for reply in sys.stdin:
                 try:
                     rsp = json.loads(reply)
@@ -84,7 +84,7 @@ def main():
             update({"sessionUpdate": "tool_call_update", "toolCallId": "stub-1",
                     "kind": "execute", "status": "completed"})
             update({"sessionUpdate": "agent_message_chunk",
-                    "content": {"type": "text", "text": "stub: fait"}})
+                    "content": {"type": "text", "text": "stub: done"}})
             emit({"jsonrpc": "2.0", "id": rid, "result": {"stopReason": "end_turn"}})
     return 0
 

@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""E2E provider du plugin vibe-acp (M1) — sans dépendre du gateway Hermes.
+"""Provider E2E for the vibe-acp plugin (M1) — without depending on the Hermes gateway.
 
-Le CLI `hermes -z` passe par le gateway du profil (attach/daemon). Sur un host
-où le gateway du profil n'est pas supervisé, ce test exerce EXACTEMENT le même
-chemin transport que le runtime :
+The `hermes -z` CLI goes through the profile's gateway (attach/daemon). On a host
+where the profile's gateway is not supervised, this test exercises EXACTLY the same
+transport path as the runtime:
 
-  1. découverte du plugin ($HERMES_HOME/plugins/model-providers/vibe-acp)
+  1. plugin discovery ($HERMES_HOME/plugins/model-providers/vibe-acp)
   2. hermes_cli.auth.resolve_external_process_provider_credentials('vibe-acp')
-     → la résolution réelle des creds external_process (command/args/base_url)
-  3. ProviderProfile.create_client(...) → ACPClient vibe
-  4. chat.completions.create(model=..., messages=[...]) → prompt ACP facturé
+     → the real resolution of the external_process creds (command/args/base_url)
+  3. ProviderProfile.create_client(...) → vibe ACPClient
+  4. chat.completions.create(model=..., messages=[...]) → billed ACP prompt
 
-Modes :
-  avec clé : MISTRAL_API_KEY dans l'env (ou $VIBE_HOME/.env) → doit répondre PONG
-  sans clé : retirer les deux → doit échouer vite (< ~35 s) avec
-             « Missing API key for mistral provider » (erreur -32000, pas un hang)
+Modes:
+  with key:    MISTRAL_API_KEY in the env (or $VIBE_HOME/.env) → must answer PONG
+  without key: remove both → must fail fast (< ~35 s) with
+               "Missing API key for mistral provider" (error -32000, not a hang)
 
-Ne loggue jamais la clé. Sortie : JSON {ok, mode, elapsed_s, response|error}.
+Never logs the key. Output: JSON {ok, mode, elapsed_s, response|error}.
 """
 import json
 import os
@@ -25,8 +25,8 @@ import time
 
 sys.path.insert(0, "/opt/hermes")
 
-MODEL = os.environ.get("E2E_MODEL", "")  # id modèle propre à l'installation
-PROMPT = "Réponds UNIQUEMENT: PONG"
+MODEL = os.environ.get("E2E_MODEL", "")  # installation-specific model id
+PROMPT = "Reply ONLY: PONG"
 
 
 def main() -> int:
@@ -35,13 +35,13 @@ def main() -> int:
 
     profile = get_provider_profile("vibe-acp")
     if profile is None:
-        print(json.dumps({"ok": False, "error": "provider 'vibe-acp' non enregistré (plugin non découvert)"}))
+        print(json.dumps({"ok": False, "error": "provider 'vibe-acp' not registered (plugin not discovered)"}))
         return 1
     creds = resolve_external_process_provider_credentials("vibe-acp")
     client = profile.create_client(api_key=creds["api_key"], base_url=creds["base_url"],
                                    command=creds["command"], args=creds["args"])
-    mode = "avec_clé" if (os.environ.get("MISTRAL_API_KEY") or
-                          os.path.isfile(os.path.join(os.environ.get("VIBE_HOME", ""), ".env"))) else "sans_clé"
+    mode = "with_key" if (os.environ.get("MISTRAL_API_KEY") or
+                          os.path.isfile(os.path.join(os.environ.get("VIBE_HOME", ""), ".env"))) else "without_key"
     t0 = time.time()
     try:
         resp = client.chat.completions.create(
@@ -51,7 +51,7 @@ def main() -> int:
         text = (resp.choices[0].message.content or "").strip()
         out = {"ok": text == "PONG", "mode": mode, "elapsed_s": round(time.time() - t0, 1),
                "response": text[:400]}
-    except Exception as exc:  # noqa: BLE001 — rapporte l'erreur, sans jamais loguer l'env
+    except Exception as exc:  # noqa: BLE001 — reports the error, never logging the env
         msg = str(exc)[:400]
         out = {"ok": "Missing API key" in msg, "mode": mode,
                "elapsed_s": round(time.time() - t0, 1), "error": msg}

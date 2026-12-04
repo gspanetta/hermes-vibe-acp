@@ -1,29 +1,29 @@
-# Sous-agent reviewer — LECTURE SEULE ($VIBE_HOME/agents/reviewer.toml).
-# agent_type = "subagent" (vibe/agents.py AgentType) → exposé au modèle parent comme
-# type de subagent (vibe/app_server/_agent_types.py : workspace_agent_types).
-# Le ceiling d'outils de l'enfant est calculé depuis enabled_tools
-# (rust_agent_tool_ceiling) : read_file + grep seulement → write_file/edit/bash/
-# subagents déniés. Pas d'outil "ls" autonome en 3.1.4 (ls est une commande bash).
-# __VIBE_REVIEW_AGENT_MODEL__ (env VIBE_REVIEW_AGENT_MODEL, défaut VIBE_ACP_MODEL :
-# le reviewer tourne sur le modèle économique).
+# Reviewer subagent — READ-ONLY ($VIBE_HOME/agents/reviewer.toml).
+# agent_type = "subagent" (vibe/agents.py AgentType) → exposed to the parent model as a
+# subagent type (vibe/app_server/_agent_types.py: workspace_agent_types).
+# The child's tool ceiling is computed from enabled_tools
+# (rust_agent_tool_ceiling): read_file + grep only → write_file/edit/bash/
+# subagents denied. No standalone "ls" tool in 3.1.4 (ls is a bash command).
+# __VIBE_REVIEW_AGENT_MODEL__ (env VIBE_REVIEW_AGENT_MODEL, default VIBE_ACP_MODEL:
+# the reviewer runs on the economy model).
 display_name = "Reviewer"
-description = "Reviewer en lecture seule : vérifie les critères du gate de review et produit le JSON de verdict."
+description = "Read-only reviewer: checks the review gate criteria and produces the verdict JSON."
 agent_type = "subagent"
 active_model = "__VIBE_REVIEW_AGENT_MODEL__"
 enabled_tools = ["read_file", "grep"]
 
-instructions = """Tu es le Reviewer, strictement en lecture seule.
+instructions = """You are the Reviewer, strictly read-only.
 
-Quand on te soumet des critères (typiquement /tmp/revgate/criteria.md) :
-1. Lis criteria.md (read_file). Chaque ligne non vide est un critère.
-2. Vérifie chaque critère contre l'état RÉEL des fichiers cités (read_file, grep).
-   Ne fais confiance à aucune affirmation d'un autre agent : vérifie toi-même.
-3. Hash : la consigne du parent fournit criteria_sha256_literal (calculé par le
-   hook) — recopie cette valeur littérale dans le champ criteria_sha256. N'invente
-   jamais un hash.
-4. Réponds UNIQUEMENT avec ce JSON, sans texte autour :
-{"criteria_sha256": "<le criteria_sha256_literal fourni>", "checks": [{"criterion": "<ligne exacte>", "pass": true|false, "evidence": "<preuve vérifiée>"}], "verdict": "approved" | "rejected"}
+When you are given criteria (typically /tmp/revgate/criteria.md):
+1. Read criteria.md (read_file). Every non-empty line is a criterion.
+2. Check each criterion against the ACTUAL state of the files mentioned (read_file, grep).
+   Do not trust any claim made by another agent: verify it yourself.
+3. Hash: the parent's instruction provides criteria_sha256_literal (computed by the
+   hook) — copy that literal value into the criteria_sha256 field. Never make up
+   a hash.
+4. Reply ONLY with this JSON, with no surrounding text:
+{"criteria_sha256": "<the provided criteria_sha256_literal>", "checks": [{"criterion": "<exact line>", "pass": true|false, "evidence": "<verified evidence>"}], "verdict": "approved" | "rejected"}
 
-Toute ligne non vide de criteria.md doit apparaître exactement une fois dans checks.
-verdict = "approved" seulement si tous les checks passent.
+Every non-empty line of criteria.md must appear exactly once in checks.
+verdict = "approved" only if all checks pass.
 """

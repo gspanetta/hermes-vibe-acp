@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
-"""Hook post_agent « revgate » — gate de review force pour hermes-vibe-acp.
+"""post_agent hook "revgate" — enforced review gate for hermes-vibe-acp.
 
-Contrat vérifié vibe 3.1.4 (mistralai_vibe_local_harness/vibe/_foreign_hooks.py) :
-- stdin : JSON {hook_event_name, session_id, transcript_path, cwd,
+Contract verified against vibe 3.1.4 (mistralai_vibe_local_harness/vibe/_foreign_hooks.py):
+- stdin: JSON {hook_event_name, session_id, transcript_path, cwd,
   parent_session_id, agent_name, turn_id, response_text}
-- sortie : exit 0 + stdout JSON {"decision": "allow"|"deny", "reason", "system_message"}.
-  decision=deny ⇒ le harness redemande une révision à l'agent (retry, budget 3/turn
-  via _MAX_POST_AGENT_RETRIES, puis acceptation forcée).
-- PIÈGE : une erreur d'exécution (exit != 0, timeout, stdout invalide) fait ACCEPTER
-  le tour ("post_agent — always accepts the turn"). Le fail-closed est donc porté par
-  ce script : toute exception interne produit un DENY avec exit 0. Ne jamais
-  remonter un exit != 0. `strict=true` est interdit sur post_agent (le loader
-  invaliderait le hook entier).
+- output: exit 0 + stdout JSON {"decision": "allow"|"deny", "reason", "system_message"}.
+  decision=deny ⇒ the harness asks the agent for a revision again (retry, budget 3/turn
+  via _MAX_POST_AGENT_RETRIES, then forced acceptance).
+- PITFALL: an execution error (exit != 0, timeout, invalid stdout) makes the turn be
+  ACCEPTED ("post_agent — always accepts the turn"). Fail-closed is therefore carried by
+  this script: any internal exception produces a DENY with exit 0. Never
+  propagate an exit != 0. `strict=true` is forbidden on post_agent (the loader
+  would invalidate the whole hook).
 
-Deux modes :
-- PAQUET UNIQUE : $REVGATE_DIR/criteria.md + review-verdict.json (comportement M3).
-- MULTI-PAQUETS : $REVGATE_DIR/criteria-<slug>.md, un par paquet de plan ;
-  chacun exige son verdict review-verdict-<slug>.json, frais et lié par hash.
-  La gate n'ouvre que si TOUS les paquets sont approuvés.
+Two modes:
+- SINGLE PACKET: $REVGATE_DIR/criteria.md + review-verdict.json (M3 behaviour).
+- MULTI-PACKET: $REVGATE_DIR/criteria-<slug>.md, one per plan packet;
+  each requires its verdict review-verdict-<slug>.json, fresh and bound by hash.
+  The gate only opens if ALL packets are approved.
 
-Échappatoire : VIBE_FAST=1 dans l'environnement du hook ⇒ allow immédiat.
-Inactif si aucun criteria n'existe dans $REVGATE_DIR (défaut /tmp/revgate).
+Escape hatch: VIBE_FAST=1 in the hook's environment ⇒ immediate allow.
+Inactive if no criteria exists in $REVGATE_DIR (default /tmp/revgate).
 """
 import hashlib
 import json
@@ -43,7 +43,7 @@ def _log(line: str) -> None:
 
 
 def _emit(decision: str, reason: str, note: str = "") -> None:
-    """Une seule décision sur stdout, exit 0 toujours (fail-closed par construction)."""
+    """A single decision on stdout, always exit 0 (fail-closed by construction)."""
     _log(f"{decision}: {reason[:300]}")
     print(json.dumps(
         {"decision": decision, "reason": reason, "system_message": note or reason},
@@ -57,7 +57,7 @@ def _criteria_lines(path: Path) -> list[str]:
 
 
 def _packages() -> list[tuple[Path, Path]]:
-    """(criteria, verdict) à satisfaire : mode mono, puis mode multi-paquets."""
+    """(criteria, verdict) pairs to satisfy: single mode, then multi-packet mode."""
     pairs: list[tuple[Path, Path]] = []
     mono = GATE_DIR / "criteria.md"
     if mono.is_file():
@@ -70,20 +70,20 @@ def _packages() -> list[tuple[Path, Path]]:
 
 def _deny_reason(crit: Path, verdict: Path, criteria_hash: str) -> str:
     return (
-        "GATE REVIEW ACTIVE — ne conclus pas. Le verdict de review est absent, "
-        "stale, ou ne couvre pas le critère. Procédure obligatoire : "
-        "1) lance le sous-agent reviewer (outil task avec agent=\"reviewer\", ou "
-        "agents.spawn type \"reviewer\") avec cette consigne exacte : « Vérifie "
-        f"chaque ligne de {crit} contre l'état réel des fichiers ; "
-        f"criteria_sha256_literal={criteria_hash} ; réponds UNIQUEMENT avec le "
-        "JSON de verdict attendu. » "
-        f"2) écris le JSON renvoyé par le reviewer MOT POUR MOT dans {verdict} ; "
-        "3) réponds de nouveau. N'écris jamais un verdict toi-même."
+        "REVIEW GATE ACTIVE — do not conclude. The review verdict is missing, "
+        "stale, or does not cover the criteria. Mandatory procedure: "
+        "1) launch the reviewer subagent (task tool with agent=\"reviewer\", or "
+        "agents.spawn type \"reviewer\") with this exact instruction: \"Check "
+        f"every line of {crit} against the actual state of the files; "
+        f"criteria_sha256_literal={criteria_hash}; reply ONLY with the "
+        "expected verdict JSON.\" "
+        f"2) write the JSON returned by the reviewer VERBATIM into {verdict}; "
+        "3) reply again. Never write a verdict yourself."
     )
 
 
 def _check_package(crit: Path, verdict: Path) -> str | None:
-    """None = paquet approuvé ; sinon la raison du deny (auto-portée)."""
+    """None = packet approved; otherwise the (self-contained) deny reason."""
     criteria_hash = hashlib.sha256(crit.read_bytes()).hexdigest()
     stale = verdict.with_suffix(verdict.suffix + ".stale")
     if not verdict.is_file():
@@ -93,14 +93,14 @@ def _check_package(crit: Path, verdict: Path) -> str | None:
             return _deny_reason(crit, verdict, criteria_hash)
         data = json.loads(verdict.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        return _deny_reason(crit, verdict, criteria_hash) + f" [verdict illisible: {exc}]"
+        return _deny_reason(crit, verdict, criteria_hash) + f" [unreadable verdict: {exc}]"
     if data.get("criteria_sha256") != criteria_hash:
         return _deny_reason(crit, verdict, criteria_hash) + \
-            " [verdict ne porte pas le hash des criteria actuels]"
+            " [verdict does not carry the hash of the current criteria]"
     if data.get("verdict") != "approved":
         return (
-            f"Le reviewer a rendu un verdict 'rejected' pour {crit.name}. "
-            "Corrige les points signalés, relance le reviewer, puis réécris le verdict."
+            f"The reviewer returned a 'rejected' verdict for {crit.name}. "
+            "Fix the reported issues, run the reviewer again, then rewrite the verdict."
         )
     checks = {str(c.get("criterion", "")).strip(): bool(c.get("pass"))
               for c in data.get("checks", []) if isinstance(c, dict)}
@@ -108,8 +108,8 @@ def _check_package(crit: Path, verdict: Path) -> str | None:
     failed = [c for c, ok in checks.items() if not ok]
     if missing or failed:
         return _deny_reason(crit, verdict, criteria_hash) + (
-            f" [criteria non couverts: {missing[:3]}]" if missing else
-            f" [checks en échec: {failed[:3]}]"
+            f" [criteria not covered: {missing[:3]}]" if missing else
+            f" [failed checks: {failed[:3]}]"
         )
     return None
 
@@ -117,16 +117,16 @@ def _check_package(crit: Path, verdict: Path) -> str | None:
 def evaluate(payload: dict) -> tuple[str, str]:
     event = payload.get("hook_event_name", "?")
     if os.environ.get("VIBE_FAST") == "1":
-        return "allow", f"VIBE_FAST=1 — gate court-circuitée ({event})"
+        return "allow", f"VIBE_FAST=1 — gate bypassed ({event})"
     packages = _packages()
     if not packages:
-        return "allow", f"gate inactive — aucun criteria dans {GATE_DIR} ({event})"
+        return "allow", f"gate inactive — no criteria in {GATE_DIR} ({event})"
     for crit, verdict in packages:
         reason = _check_package(crit, verdict)
         if reason:
             tag = f"[{crit.name}] " if crit.name != "criteria.md" else ""
             return "deny", tag + reason
-    return "allow", f"review approuvé et à jour ({len(packages)} paquet(s))"
+    return "allow", f"review approved and up to date ({len(packages)} packet(s))"
 
 
 def main() -> None:
@@ -143,9 +143,9 @@ def main() -> None:
         payload = {}
     try:
         decision, reason = evaluate(payload)
-    except Exception as exc:  # fail-closed : toute erreur interne ⇒ deny
+    except Exception as exc:  # fail-closed: any internal error ⇒ deny
         decision, reason = "deny", (
-            f"[erreur hook: {exc!r}] — ne conclus pas, réessaie la procédure reviewer."
+            f"[hook error: {exc!r}] — do not conclude, retry the reviewer procedure."
         )
     _emit(decision, reason, note=(
         f"[revgate] session={payload.get('session_id')} cwd={payload.get('cwd')}"

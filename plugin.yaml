@@ -1,5 +1,5 @@
 name: vibe-acp
 kind: model-provider
 version: 0.2.0
-description: Mistral Vibe CLI comme modèle de code via ACP (external_process, stdio JSON-RPC) — pont outillage, approvals, picker
+description: Mistral Vibe CLI as a coding model via ACP (external_process, stdio JSON-RPC) — tooling bridge, approvals, picker
 author: hermes-vibe-acp

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Client de sonde ACP minimal (stdlib only) — reused across projects from
+"""Minimal ACP probe client (stdlib only) — reused across projects from
 references/runtime-vibe-acp.md §7. Sends `initialize` over newline-delimited
 JSON-RPC on stdio and optionally `session/new` to see what auth the agent
 requests (session/new without a key => JSON-RPC -32000 "Missing API key for

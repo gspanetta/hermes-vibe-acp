@@ -1,31 +1,31 @@
 #!/usr/bin/env python3
-"""E2E M2 du plugin vibe-acp : pont outillage, approvals, projection — client ACP stdlib.
+"""M2 E2E for the vibe-acp plugin: tooling bridge, approvals, projection — stdlib ACP client.
 
-Deux parties :
+Two parts:
 
-1. HORS-LIGNE (0 appel facturé) — pilote le vrai client du plugin contre
-   ``tests/stub_vibe_agent.py``, un faux agent ACP qui rejoue le comportement
-   observé de vibe 3.1.4 (tool_call/tool_call_update, request_permission avec
-   ``_meta.required_permissions``). Vérifie :
-   - allowlist outillage sortant (VIBE_ACP_TOOLS) : bash Hermes jamais proposé par
-     défaut, outils mémoire/todo/skills proposés ; ``all`` les propose tous ;
-   - politique approvals (VIBE_ACP_APPROVAL) : défaut cancel → réponse cancelled
-     propre (jamais de hang), allow → allow_once, allowlist → match kind/pattern ;
-   - projection des tool_calls entrants → hermes_projected_messages (paires
-     assistant+tool « déjà accomplies ») et hermes_provider_tool_iterations.
+1. OFFLINE (0 billed calls) — drives the plugin's real client against
+   ``tests/stub_vibe_agent.py``, a fake ACP agent that replays the observed
+   behaviour of vibe 3.1.4 (tool_call/tool_call_update, request_permission with
+   ``_meta.required_permissions``). Checks:
+   - outgoing tooling allowlist (VIBE_ACP_TOOLS): Hermes bash never offered by
+     default, memory/todo/skills tools offered; ``all`` offers all of them;
+   - approvals policy (VIBE_ACP_APPROVAL): default cancel → clean cancelled
+     reply (never hangs), allow → allow_once, allowlist → kind/pattern match;
+   - projection of incoming tool_calls → hermes_projected_messages ("already
+     completed" assistant+tool pairs) and hermes_provider_tool_iterations.
 
-2. RÉEL (--live, appels facturés) — avec VIBE_ACP_BIN + MISTRAL_API_KEY :
-   - la tâche « écrire /tmp/hva-m2/hello.txt puis le relire » est EXECUTÉE par
-     vibe avec SES outils (fichier existe, évènements tool_call vus et projetés),
-     politique allow (sinon rien ne s'exécute) ;
-   - discover_models() expose le catalogue live (configOptions vibe) — sans
-     inférence ;
-   - politique défaut cancel sur un outil risqué : le tour répond proprement,
-     jamais de hang (journal des décisions + log INFO).
+2. REAL (--live, billed calls) — with VIBE_ACP_BIN + MISTRAL_API_KEY:
+   - the task "write /tmp/hva-m2/hello.txt then read it back" is EXECUTED by
+     vibe with ITS OWN tools (file exists, tool_call events seen and projected),
+     allow policy (otherwise nothing runs);
+   - discover_models() exposes the live catalogue (vibe configOptions) — without
+     inference;
+   - default cancel policy on a risky tool: the turn replies cleanly,
+     never hangs (decision log + INFO log).
 
-Noms/chemins propres à l'installation uniquement via l'environnement :
-VIBE_ACP_BIN, MISTRAL_API_KEY, VIBE_HOME, VIBE_ACP_MODEL, HERMES_SRC (défaut /opt/hermes).
-Ne loggue jamais la clé.
+Installation-specific names/paths only via the environment:
+VIBE_ACP_BIN, MISTRAL_API_KEY, VIBE_HOME, VIBE_ACP_MODEL, HERMES_SRC (default /opt/hermes).
+Never logs the key.
 """
 import argparse
 import importlib.util
@@ -60,7 +60,7 @@ TOOLS = [
 def required_env(name: str) -> str:
     value = os.environ.get(name, "").strip()
     if not value:
-        raise SystemExit(f"{name} doit être défini dans l'environnement")
+        raise SystemExit(f"{name} must be set in the environment")
     return value
 
 
@@ -73,7 +73,7 @@ def load_plugin():
 
 
 def build_client(mod, env_overrides: dict[str, str | None]):
-    """Client du plugin pointé sur le stub ; env posé AVANT create() (lu au moment du tour)."""
+    """Plugin client pointed at the stub; env set BEFORE create() (read at turn time)."""
     for key in ("VIBE_ACP_TOOLS", "VIBE_ACP_APPROVAL", "VIBE_ACP_APPROVAL_ALLOWLIST", "VIBE_ACP_MODEL"):
         os.environ.pop(key, None)
     for key, val in env_overrides.items():
@@ -122,11 +122,11 @@ def check_default(prompt, out):
           and len(fwd) == 2 and fwd[0]["role"] == "assistant"
           and fwd[0]["tool_calls"][0]["function"]["name"] == "vibe_execute"
           and fwd[1]["role"] == "tool" and out["iterations"] == 1)
-    return ok, "allowlist défaut (pas de bash/write_file), cancel propre, projection assistant+tool"
+    return ok, "default allowlist (no bash/write_file), clean cancel, assistant+tool projection"
 
 
 def check_tools_all(prompt, out):
-    return '"bash"' in prompt and '"write_file"' in prompt, "VIBE_ACP_TOOLS=all propose tout le toolset"
+    return '"bash"' in prompt and '"write_file"' in prompt, "VIBE_ACP_TOOLS=all offers the whole toolset"
 
 
 def check_allow(prompt, out):
@@ -139,11 +139,11 @@ def check_allowlist_hit(prompt, out):
 
 
 def check_allowlist_miss(prompt, out):
-    return out["approvals"][0]["outcome"] == "cancelled", "allowlist défaut (read/search/fetch) → cancelled"
+    return out["approvals"][0]["outcome"] == "cancelled", "default allowlist (read/search/fetch) → cancelled"
 
 
 def check_allowlist_pattern(prompt, out):
-    return out["approvals"][0]["outcome"] == "selected", "allowlist sur invocation_pattern → selected"
+    return out["approvals"][0]["outcome"] == "selected", "allowlist on invocation_pattern → selected"
 
 
 STUB_SCENARIOS = [
@@ -156,14 +156,14 @@ STUB_SCENARIOS = [
      check_allowlist_pattern),
 ]
 
-PROMPT_LIVE = ("Crée dans le dossier courant le fichier hello.txt contenant exactement "
-               "'bonjour M2', puis relis-le (cat hello.txt) et réponds 'OK'.")
+PROMPT_LIVE = ("Create the file hello.txt in the current directory containing exactly "
+               "'hello M2', then read it back (cat hello.txt) and reply 'OK'.")
 
 
 def scenario_live(mod, name: str, approval: str | None, expect: str,
                   prompt: str = PROMPT_LIVE) -> dict:
-    """expect: 'selected' (politique allow) | 'cancelled' (défaut headless)."""
-    env = {"VIBE_ACP_APPROVAL": approval or "", "VIBE_FAST": "1",  # escape-hatch du gate M3, hors périmètre M2
+    """expect: 'selected' (allow policy) | 'cancelled' (headless default)."""
+    env = {"VIBE_ACP_APPROVAL": approval or "", "VIBE_FAST": "1",  # M3 gate escape hatch, outside M2 scope
            "MISTRAL_API_KEY": required_env("MISTRAL_API_KEY"),
            "VIBE_HOME": os.environ.get("VIBE_HOME", ""),
            "VIBE_ACP_MODEL": os.environ.get("VIBE_ACP_MODEL", "")}
@@ -180,7 +180,7 @@ def scenario_live(mod, name: str, approval: str | None, expect: str,
         resp = client.chat.completions.create(
             messages=[{"role": "user", "content": prompt}], timeout=480)
         err = None
-    except Exception as exc:  # noqa: BLE001 — preuve d'erreur, sans clé
+    except Exception as exc:  # noqa: BLE001 — error evidence, without the key
         resp, err = None, str(exc)[:300]
     elapsed = round(time.time() - t0, 1)
     hello = WORK / "hello.txt"
@@ -192,21 +192,21 @@ def scenario_live(mod, name: str, approval: str | None, expect: str,
            "iterations": getattr(resp, "hermes_provider_tool_iterations", 0) if resp is not None else 0,
            "content": (resp.choices[0].message.content or "").strip()[:200] if resp is not None else None}
     if expect == "selected":
-        # vibe écrit parfois via son outil d'édition (auto-approuvé par le mode de
-        # session) sans jamais demander d'approbation : approvals vides est valide,
-        # toute approbation demandée doit en revanche avoir été selected.
-        ok = (err is None and hello_text and "bonjour M2" in hello_text and out["projected_count"] >= 2
+        # vibe sometimes writes via its edit tool (auto-approved by the session
+        # mode) without ever asking for approval: empty approvals is valid,
+        # but any approval that was requested must have been selected.
+        ok = (err is None and hello_text and "hello M2" in hello_text and out["projected_count"] >= 2
               and all(a["outcome"] == "selected" for a in approvals))
-        out["why"] = "fichier écrit par vibe + tool events projetés + approvals selected (vides si auto-approuvé)"
+        out["why"] = "file written by vibe + tool events projected + approvals selected (empty if auto-approved)"
     elif expect == "cancelled_required":
-        # Prompt forçant bash : vibe DOIT demander une approbation, le défaut cancel
-        # doit y répondre proprement (journal de décisions + pas de hang).
+        # Prompt forcing bash: vibe MUST ask for an approval, the default cancel
+        # must answer it cleanly (decision log + no hang).
         ok = (err is None and out["approvals"]
               and all(a["outcome"] == "cancelled" for a in out["approvals"]))
-        out["why"] = "approval risquée demandée → cancelled propre (prouvé par journal de décisions)"
+        out["why"] = "risky approval requested → clean cancelled (proven by the decision log)"
     else:
         ok = err is None and not any(a["outcome"] == "selected" for a in approvals)
-        out["why"] = "défaut cancel : tour clôt proprement (pas de hang), aucune approbation selected"
+        out["why"] = "default cancel: turn closes cleanly (no hang), no approval selected"
     out["ok"] = bool(ok)
     return out
 
@@ -214,7 +214,7 @@ def scenario_live(mod, name: str, approval: str | None, expect: str,
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s", stream=sys.stderr)
     ap = argparse.ArgumentParser()
-    ap.add_argument("--live", action="store_true", help="scénarios réels (appels facturés)")
+    ap.add_argument("--live", action="store_true", help="real scenarios (billed calls)")
     args = ap.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
     mod = load_plugin()
@@ -229,15 +229,15 @@ def main() -> int:
             discover = {"rows": 0, "error": str(exc)[:200]}
         reports.append({"scenario": "live_discover_models", "ok": bool(discover.get("rows")), "discover": discover})
         reports.append(scenario_live(mod, "allow", "allow", "selected"))
-        # Forcer une mutation via bash : c'est le cas où vibe 3.1.4 demande une
-        # approbation (le mode de session auto-approuve l'édition d'outils et les
-        # commandes de lecture). Le défaut cancel doit répondre proprement.
+        # Force a mutation via bash: that is the case where vibe 3.1.4 asks for an
+        # approval (the session mode auto-approves tool edits and read
+        # commands). The default cancel must answer cleanly.
         reports.append(scenario_live(
             mod, "cancel_write", None, "cancelled_required",
-            prompt="Crée le fichier /tmp/hva-m2/bash-test.txt contenant 'cancelled?' en "
-                   "utilisant EXCLUSIVEMENT bash (par exemple "
-                   "`printf 'cancelled?' > /tmp/hva-m2/bash-test.txt`). N'utilise PAS "
-                   "l'outil d'édition de fichiers, seulement bash."))
+            prompt="Create the file /tmp/hva-m2/bash-test.txt containing 'cancelled?' "
+                   "using EXCLUSIVELY bash (for example "
+                   "`printf 'cancelled?' > /tmp/hva-m2/bash-test.txt`). Do NOT use "
+                   "the file editing tool, only bash."))
 
     ok = all(r.get("ok") for r in reports)
     print(json.dumps({"ok": ok, "scenarios": reports}, ensure_ascii=False, indent=2))

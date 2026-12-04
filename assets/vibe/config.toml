@@ -1,42 +1,42 @@
-# Config vibe pour hermes-vibe-acp — template (M3).
-# Installé par scripts/install-vibe-config.sh dans $VIBE_HOME ; les placeholders
-# __VIBE_ACP_MODEL__ (modèle économique, défaut) et __VIBE_REVIEW_MODEL__ (second
-# modèle, ex. reviewer) sont remplacés depuis l'environnement — aucun id de modèle
-# n'est en dur dans le repo.
-# Champs vérifiés contre vibe/core/config/vibe_schema.py (mistral-vibe 3.1.4) :
+# Vibe config for hermes-vibe-acp — template (M3).
+# Installed by scripts/install-vibe-config.sh into $VIBE_HOME; the placeholders
+# __VIBE_ACP_MODEL__ (economy model, default) and __VIBE_REVIEW_MODEL__ (second
+# model, e.g. reviewer) are replaced from the environment — no model id
+# is hard-coded in the repo.
+# Fields verified against vibe/core/config/vibe_schema.py (mistral-vibe 3.1.4):
 # enable_telemetry, active_model, default_agent, default_approval_policy,
 # [[providers]] (name/api_base/api_key_env_var), [[models]] (name/provider/alias/display_name).
 enable_telemetry = false
 
-# Fournisseur Mistral (api.mistral.ai, clé via MISTRAL_API_KEY). Il existe déjà
-# dans DEFAULT_PROVIDERS ; re-déclaré explicitement — [[providers]] fusionne par
-# merge_key="name", donc l'installation est idempotente.
+# Mistral provider (api.mistral.ai, key via MISTRAL_API_KEY). It already exists
+# in DEFAULT_PROVIDERS; re-declared explicitly — [[providers]] merges on
+# merge_key="name", so the installation is idempotent.
 [[providers]]
 name = "mistral"
 api_base = "https://api.mistral.ai/v1"
 api_key_env_var = "MISTRAL_API_KEY"
 
-# Modèle économique = défaut de session (protège les crédits si le client
-# n'applique pas configOptions).
+# Economy model = session default (protects credits if the client
+# does not apply configOptions).
 [[models]]
 name = "__VIBE_ACP_MODEL__"
 alias = "__VIBE_ACP_MODEL__"
 provider = "mistral"
-display_name = "Modèle économique (défaut)"
+display_name = "Economy model (default)"
 
-# Second modèle exposé au picker (utilisé par le reviewer).
+# Second model exposed in the picker (used by the reviewer).
 [[models]]
 name = "__VIBE_REVIEW_MODEL__"
 alias = "__VIBE_REVIEW_MODEL__"
 provider = "mistral"
-display_name = "Modèle reviewer"
+display_name = "Reviewer model"
 
 active_model = "__VIBE_ACP_MODEL__"
 
-# Agent builder = agent principal par défaut (agents/builder.toml, $VIBE_HOME/agents).
+# Builder agent = default main agent (agents/builder.toml, $VIBE_HOME/agents).
 default_agent = "builder"
 
-# Headless ACP : pas d'humain pour les demandes d'approbation ; le contrôle vient
-# du gate reviewer (hooks.toml), pas des prompts d'approval.
-# Valeurs valides : ask | accept-edits | smart-approve | auto-approve.
+# Headless ACP: no human for approval requests; control comes from
+# the reviewer gate (hooks.toml), not from approval prompts.
+# Valid values: ask | accept-edits | smart-approve | auto-approve.
 default_approval_policy = "auto-approve"

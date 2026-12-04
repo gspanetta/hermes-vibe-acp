@@ -7,8 +7,8 @@ __pycache__/
 *.env
 .key
 
-# logs bruts ACP des scenarios M3 (preuves locales, non versionnées)
+# raw ACP logs of the M3 scenarios (local evidence, not versioned)
 tests/frames-m3-*.jsonl
 
-# recherche interne (non publiée)
+# internal research (not published)
 references/

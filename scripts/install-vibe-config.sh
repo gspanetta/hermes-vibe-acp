@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# Installe (idempotent) la config vibe M3 du repo dans $VIBE_HOME.
-# Variables d'environnement (aucun chemin/id interne en dur dans le repo) :
-#   VIBE_HOME          dossier de config vibe (REQUIS ; défaut vibe : $HOME/.vibe)
-#   VIBE_ACP_MODEL     id du modèle économique, défaut de session (REQUIS)
-#   VIBE_REVIEW_MODEL  id du second modèle exposé au picker (REQUIS)
-#   VIBE_REVIEW_AGENT_MODEL  id utilisé par l'agent reviewer (défaut : VIBE_ACP_MODEL)
-# Copie : config.toml, agents/{builder,reviewer}.toml, hooks/revgate-hook.py ;
-# hooks.toml avec les placeholders remplacés par les valeurs d'env.
-# Pas de redémarrage requis : vibe relit config/hooks/agents à chaque session.
+# Installs (idempotently) the repo's M3 vibe config into $VIBE_HOME.
+# Environment variables (no internal path/id hard-coded in the repo):
+#   VIBE_HOME          vibe config directory (REQUIRED; vibe default: $HOME/.vibe)
+#   VIBE_ACP_MODEL     id of the economy model, session default (REQUIRED)
+#   VIBE_REVIEW_MODEL  id of the second model exposed in the picker (REQUIRED)
+#   VIBE_REVIEW_AGENT_MODEL  id used by the reviewer agent (default: VIBE_ACP_MODEL)
+# Copies: config.toml, agents/{builder,reviewer}.toml, hooks/revgate-hook.py;
+# hooks.toml with the placeholders replaced by the env values.
+# No restart required: vibe re-reads config/hooks/agents on every session.
 set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-: "${VIBE_HOME:?"VIBE_HOME requis (dossier de config vibe)"}"
-: "${VIBE_ACP_MODEL:?"VIBE_ACP_MODEL requis (modèle économique, défaut)"}"
-: "${VIBE_REVIEW_MODEL:?"VIBE_REVIEW_MODEL requis (modèle reviewer)"}"
+: "${VIBE_HOME:?"VIBE_HOME required (vibe config directory)"}"
+: "${VIBE_ACP_MODEL:?"VIBE_ACP_MODEL required (economy model, default)"}"
+: "${VIBE_REVIEW_MODEL:?"VIBE_REVIEW_MODEL required (reviewer model)"}"
 SRC="$REPO/assets/vibe"
 
-[ -d "$VIBE_HOME" ] || { echo "VIBE_HOME introuvable : $VIBE_HOME" >&2; exit 1; }
+[ -d "$VIBE_HOME" ] || { echo "VIBE_HOME not found: $VIBE_HOME" >&2; exit 1; }
 mkdir -p "$VIBE_HOME/agents" "$VIBE_HOME/hooks"
 
 RV_MODEL="${VIBE_REVIEW_AGENT_MODEL:-$VIBE_ACP_MODEL}"
@@ -31,8 +31,8 @@ sub "$SRC/agents/worker.toml" > "$VIBE_HOME/agents/worker.toml"
 cp "$SRC/hooks/revgate-hook.py" "$VIBE_HOME/hooks/revgate-hook.py"
 sub "$SRC/hooks.toml" > "$VIBE_HOME/hooks.toml"
 
-# Validation TOML locale (tomllib, comme vibe) — un dépôt invalide est visible ici,
-# pas au premier session/new.
+# Local TOML validation (tomllib, like vibe) — an invalid repo shows up here,
+# not at the first session/new.
 python3 - "$VIBE_HOME" <<'PY'
 import sys, tomllib
 root = sys.argv[1]
@@ -41,6 +41,6 @@ for f in (f"{root}/config.toml", f"{root}/hooks.toml",
           f"{root}/agents/worker.toml"):
     with open(f, "rb") as fh:
         tomllib.load(fh)
-    print("TOML OK :", f)
+    print("TOML OK:", f)
 PY
-echo "Config vibe M3 installée dans $VIBE_HOME"
+echo "M3 vibe config installed in $VIBE_HOME"

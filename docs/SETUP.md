@@ -1,61 +1,61 @@
 # SETUP
 
-## Prérequis
+## Prerequisites
 
-- Hermes >= 0.23.3 (client ACP générique `ACPClient`).
-- Python 3.12+ pour le venv du runtime vibe.
-- Une clé API Mistral (Studio) : la **clé API classique** fonctionne dans les
-  harnais tiers ; les clés d'abonnement Vibe sont restreintes à l'CLI officiel.
+- Hermes >= 0.23.3 (generic ACP client `ACPClient`).
+- Python 3.12+ for the vibe runtime venv.
+- A Mistral API key (Studio): the **classic API key** works in
+  third-party harnesses; Vibe subscription keys are restricted to the official CLI.
 
-## 1. Installer le runtime vibe
+## 1. Install the vibe runtime
 
 ```bash
-export F=$HOME/.local/share/hermes-vibe-acp   # tout ce qui doit persister
+export F=$HOME/.local/share/hermes-vibe-acp   # everything that must persist
 export VIBE_PINNED_VERSION=3.1.4
 bash scripts/bootstrap.sh
 ```
 
-Idempotent : recrée le venv (`$VIBE_VENV`), répare les symlinks, crée
-`$VIBE_HOME/config.toml`. À brancher dans ton mécanisme de boot (systemd unit,
-entrypoint container, cron de vérification).
+Idempotent: recreates the venv (`$VIBE_VENV`), repairs the symlinks, creates
+`$VIBE_HOME/config.toml`. Hook it into your boot mechanism (systemd unit,
+container entrypoint, verification cron).
 
-## 2. Configurer vibe (headless)
+## 2. Configure vibe (headless)
 
 ```bash
 export VIBE_HOME=$F/.vibe
-export VIBE_ACP_MODEL=<id-modele-economique>
-export VIBE_REVIEW_MODEL=<id-modele-de-review>
-export MISTRAL_API_KEY=***           # ou via $VIBE_HOME/.env
+export VIBE_ACP_MODEL=<economy-model-id>
+export VIBE_REVIEW_MODEL=<review-model-id>
+export MISTRAL_API_KEY=***           # or via $VIBE_HOME/.env
 bash scripts/install-vibe-config.sh
 ```
 
-`install-vibe-config.sh` résout les placeholders `__VIBE_*__` des templates
-`assets/vibe/` vers `$VIBE_HOME/`. Aucun navigateur requis : l'ACP lit la clé
-depuis l'environnement du subprocess ou `$VIBE_HOME/.env`.
+`install-vibe-config.sh` resolves the `__VIBE_*__` placeholders of the
+`assets/vibe/` templates into `$VIBE_HOME/`. No browser required: ACP reads the key
+from the subprocess environment or `$VIBE_HOME/.env`.
 
-## 3. Enregistrer le provider dans Hermes
+## 3. Register the provider in Hermes
 
-Copier ce dossier dans `$HERMES_HOME/plugins/model-providers/vibe-acp/`
-(ou `$HERMES_HOME/profiles/<profil>/plugins/model-providers/vibe-acp/` par profil).
-Le provider apparaît au picker (`--provider vibe-acp`).
+Copy this directory into `$HERMES_HOME/plugins/model-providers/vibe-acp/`
+(or `$HERMES_HOME/profiles/<profile>/plugins/model-providers/vibe-acp/` per profile).
+The provider shows up in the picker (`--provider vibe-acp`).
 
-Variables consommées par le plugin : `VIBE_ACP_BIN` (ou `VIBE_ACP_COMMAND` +
-`VIBE_ACP_ARGS`), `VIBE_HOME`, `MISTRAL_API_KEY` ; pont outillage/approvals :
+Variables consumed by the plugin: `VIBE_ACP_BIN` (or `VIBE_ACP_COMMAND` +
+`VIBE_ACP_ARGS`), `VIBE_HOME`, `MISTRAL_API_KEY`; tooling/approvals bridge:
 `VIBE_ACP_TOOLS`, `VIBE_ACP_APPROVAL`, `VIBE_ACP_APPROVAL_ALLOWLIST`,
-`VIBE_ACP_DISCOVER_TIMEOUT` (tableau complet dans SPEC.md).
+`VIBE_ACP_DISCOVER_TIMEOUT` (full table in SPEC.md).
 
-Politique d'approbation (headless) : par défaut le plugin répond `cancelled` à
-toute demande `session/request_permission` de vibe — un outil risqué ne s'exécute
-jamais sans avis explicite, et le tour se clôt proprement (jamais de hang).
-Pour laisser vibe travailler sans supervision : `VIBE_ACP_APPROVAL=allow`, ou
-`allowlist` avec des jetons ciblés (`VIBE_ACP_APPROVAL_ALLOWLIST=read,search`).
+Approval policy (headless): by default the plugin replies `cancelled` to
+every `session/request_permission` request from vibe — a risky tool never runs
+without explicit consent, and the turn closes cleanly (never hangs).
+To let vibe work unsupervised: `VIBE_ACP_APPROVAL=allow`, or
+`allowlist` with targeted tokens (`VIBE_ACP_APPROVAL_ALLOWLIST=read,search`).
 
-## 4. Gate de review (optionnel)
+## 4. Review gate (optional)
 
 ```bash
-bash scripts/revgate-init.sh        # cree le dossier criteria/verdicts
-# edite criteria.md, lance vibe via Hermes ; VIBE_FAST=1 pour court-circuiter
+bash scripts/revgate-init.sh        # creates the criteria/verdicts directory
+# edit criteria.md, run vibe via Hermes; VIBE_FAST=1 to bypass
 ```
 
-Contrat complet et limites connues : docs/REVIEW-GATE.md et la section
-« Faits vérifiés & pièges » de SPEC.md.
+Full contract and known limits: docs/REVIEW-GATE.md and the
+"Verified facts & pitfalls" section of SPEC.md.

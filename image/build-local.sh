@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# build-local.sh — build LOCAL de l'image hermes-vibe (docker ou podman).
+# build-local.sh — LOCAL build of the hermes-vibe image (docker or podman).
 #
-# Rien d'obligatoire hormis un moteur de conteneurs et un accès PyPI : le pin
-# `mistral-vibe` est lu dans image/Dockerfile, il n'y a pas de version en
-# double dans ce script.
+# Nothing required besides a container engine and PyPI access: the
+# `mistral-vibe` pin is read from image/Dockerfile, there is no duplicated
+# version in this script.
 #
 #   bash image/build-local.sh                     # marty314/hermes-vibe:v3.2.0
-#   IMAGE=monorg/hermes-vibe TAG=dev bash image/build-local.sh
+#   IMAGE=myorg/hermes-vibe TAG=dev bash image/build-local.sh
 #   ENGINE=podman bash image/build-local.sh
 #
-# Publier : le tag local n'est poussé nulle part. Après validation, pousser
-# explicitement avec VOS identifiants (aucun credential n'est stocké ici) :
+# Publishing: the local tag is not pushed anywhere. After validation, push
+# explicitly with YOUR credentials (no credential is stored here):
 #
-#   docker login ghcr.io                       # ou docker.io, votre compte
-#   docker tag marty314/hermes-vibe:v3.2.0 ghcr.io/<vous>/hermes-vibe:v3.2.0
-#   docker push ghcr.io/<vous>/hermes-vibe:v3.2.0
+#   docker login ghcr.io                       # or docker.io, your account
+#   docker tag marty314/hermes-vibe:v3.2.0 ghcr.io/<you>/hermes-vibe:v3.2.0
+#   docker push ghcr.io/<you>/hermes-vibe:v3.2.0
 #
-# En cluster, le build amont de référence passe par kaniko (infra k8s.git,
-# hermes/vibe-image/build.sh) : pas de démon docker requis sur les workers.
+# In a cluster, the reference upstream build goes through kaniko (infra k8s.git,
+# hermes/vibe-image/build.sh): no docker daemon required on the workers.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,40 +26,40 @@ DOCKERFILE="$ROOT/image/Dockerfile"
 IMAGE="${IMAGE:-marty314/hermes-vibe}"
 ENGINE="${ENGINE:-}"
 
-# Pin effectif du Dockerfile (source unique de vérité du tag).
+# Effective pin of the Dockerfile (single source of truth for the tag).
 PIN="$(grep -oE 'mistral-vibe==[0-9]+(\.[0-9]+)+' "$DOCKERFILE" | head -1 | sed 's/.*==//')"
-[ -n "$PIN" ] || { echo "build-local: pin mistral-vibe introuvable dans $DOCKERFILE" >&2; exit 1; }
+[ -n "$PIN" ] || { echo "build-local: mistral-vibe pin not found in $DOCKERFILE" >&2; exit 1; }
 
 VIBE_VERSION="${VIBE_VERSION:-$PIN}"
 TAG="${TAG:-v$VIBE_VERSION}"
 
-# Un tag qui ne correspond pas au pin produirait une image qui ment sur son
-# contenu (le garde-fou `vibe --version` du Dockerfile la rejetterait de toute
-# façon, autant échouer ici avec un message clair).
+# A tag that does not match the pin would produce an image that lies about its
+# contents (the Dockerfile's `vibe --version` guard would reject it anyway,
+# so we might as well fail here with a clear message).
 if [ "$VIBE_VERSION" != "$PIN" ]; then
-  echo "build-local: VIBE_VERSION=$VIBE_VERSION != pin $PIN du Dockerfile" >&2
-  echo "build-local: alignez le pin dans image/Dockerfile puis relancez" >&2
+  echo "build-local: VIBE_VERSION=$VIBE_VERSION != Dockerfile pin $PIN" >&2
+  echo "build-local: align the pin in image/Dockerfile and run again" >&2
   exit 1
 fi
 
-# Moteur : ENGINE explicite, sinon docker, sinon podman.
+# Engine: explicit ENGINE, otherwise docker, otherwise podman.
 if [ -z "$ENGINE" ]; then
   if command -v docker >/dev/null 2>&1; then
     ENGINE=docker
   elif command -v podman >/dev/null 2>&1; then
     ENGINE=podman
   else
-    echo "build-local: ni docker ni podman dans le PATH" >&2
+    echo "build-local: neither docker nor podman in PATH" >&2
     exit 1
   fi
 fi
-command -v "$ENGINE" >/dev/null 2>&1 || { echo "build-local: $ENGINE introuvable" >&2; exit 1; }
+command -v "$ENGINE" >/dev/null 2>&1 || { echo "build-local: $ENGINE not found" >&2; exit 1; }
 
-echo "build-local: $ENGINE → $IMAGE:$TAG (pin mistral-vibe $PIN, contexte $ROOT)"
-# Contexte = racine du dépôt : le Dockerfile lit assets/vibe/ et plugin.yaml.
+echo "build-local: $ENGINE → $IMAGE:$TAG (mistral-vibe pin $PIN, context $ROOT)"
+# Context = repository root: the Dockerfile reads assets/vibe/ and plugin.yaml.
 "$ENGINE" build -f "$DOCKERFILE" -t "$IMAGE:$TAG" "$ROOT"
 
-echo "build-local: image prête → $IMAGE:$TAG"
-echo "build-local: vérification rapide :"
+echo "build-local: image ready → $IMAGE:$TAG"
+echo "build-local: quick check:"
 echo "  $ENGINE run --rm $IMAGE:$TAG /opt/hermes-vibe/venv/bin/vibe --version"
-echo "build-local: push non effectué (voir l'en-tête pour la procédure avec vos identifiants)."
+echo "build-local: not pushed (see the header for the procedure with your credentials)."

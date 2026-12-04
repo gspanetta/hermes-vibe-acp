@@ -1,37 +1,37 @@
-"""Mistral Vibe CLI comme model-provider Hermes via ACP — M1 (mono-tour) + M2 (outillage).
+"""Mistral Vibe CLI as a Hermes model-provider via ACP — M1 (single turn) + M2 (tooling).
 
-Contrat 0.23.3 (codé contre /opt/hermes installé, pas contre une source périmée) :
-- ``auth_type="external_process"`` : Hermes lance ``vibe-acp`` (stdio, ACP JSON-RPC
-  newline-delimited). La clé appartient à vibe (env ``MISTRAL_API_KEY`` ou
-  ``$VIBE_HOME/.env``) — rien n'est écrit dans auth.json.
-- ``base_url="acp://vibe"`` : le marqueur ``acp://`` force le routage ACP
-  (pas de streaming, pas de Responses) — voir agent/agent_init.py.
-- ``ProviderProfile.create_client`` est la couture hors-arbre pour un transport
-  non-HTTP (agent_runtime_helpers._provider_supplied_client) : on y renvoie le
-  client ACP générique ``agent.acp_client.ACPClient`` avec le plancher de timeout
-  pour le cold start sur stockage lent.
+0.23.3 contract (coded against the installed /opt/hermes, not against stale sources):
+- ``auth_type="external_process"``: Hermes launches ``vibe-acp`` (stdio, newline-delimited
+  ACP JSON-RPC). The key belongs to vibe (env ``MISTRAL_API_KEY`` or
+  ``$VIBE_HOME/.env``) — nothing is written to auth.json.
+- ``base_url="acp://vibe"``: the ``acp://`` marker forces ACP routing
+  (no streaming, no Responses) — see agent/agent_init.py.
+- ``ProviderProfile.create_client`` is the out-of-tree seam for a non-HTTP
+  transport (agent_runtime_helpers._provider_supplied_client): it returns the
+  generic ACP client ``agent.acp_client.ACPClient`` with the timeout floor
+  for cold starts on slow storage.
 
-M2 — pont outillage, approvals, mapping modèles (pattern « junie » vérifié sur le
-runtime réel) :
-- OUTILLAGE entrant : vibe est un agent autonome qui exécute SES outils (édition,
-  bash…) et les annonce en notifications ACP ``tool_call``/``tool_call_update``.
-  Elles sont projetées en lignes d'historique « déjà accomplies »
-  (``hermes_projected_messages`` + ``hermes_provider_tool_iterations``, consommés
-  par agent/provider_projection.py) — JAMAIS en tool_calls pendants, sinon Hermes
-  refait un travail fini.
-- OUTILLAGE sortant : seuls les outils Hermes SANS équivalent vibe (mémoire,
-  todo, skills) traversent le bridge texte ``agent/acp_openai_bridge`` ;
-  l'allowlist est réglée par ``VIBE_ACP_TOOLS`` (défaut prudent, jamais bash).
-- APPROVALS : ``session/request_permission`` entrant → ``VIBE_ACP_APPROVAL`` =
-  ``cancel`` (défaut : répond cancelled — ne hang jamais) | ``allowlist``
-  (kind/title de l'évènement suivi + patterns d'invocation ``_meta`` comparés à
-  ``VIBE_ACP_APPROVAL_ALLOWLIST``) | ``allow`` (allow_once d'abord, allow_always
-  seulement en repli).
-- MODÈLES : ``session/new`` annonce ses modèles via ``configOptions`` (id/category
-  « model ») ; ``discover_models`` les expose au picker Hermes (sinon repli
-  ``fallback_models`` depuis l'env) ; un ``--model`` connu de vibe est appliqué
-  pour de vrai par ``session/set_config_option`` (géré par ACPClient._run_prompt) ;
-  ``VIBE_ACP_MODEL`` sert de défaut quand aucun modèle n'est demandé.
+M2 — tooling bridge, approvals, model mapping ("junie" pattern verified on the
+real runtime):
+- Incoming TOOLING: vibe is an autonomous agent that runs ITS OWN tools (editing,
+  bash…) and announces them as ACP ``tool_call``/``tool_call_update`` notifications.
+  They are projected as "already completed" history rows
+  (``hermes_projected_messages`` + ``hermes_provider_tool_iterations``, consumed
+  by agent/provider_projection.py) — NEVER as pending tool_calls, otherwise Hermes
+  redoes finished work.
+- Outgoing TOOLING: only Hermes tools WITHOUT a vibe equivalent (memory,
+  todo, skills) go through the text bridge ``agent/acp_openai_bridge``;
+  the allowlist is set by ``VIBE_ACP_TOOLS`` (conservative default, never bash).
+- APPROVALS: incoming ``session/request_permission`` → ``VIBE_ACP_APPROVAL`` =
+  ``cancel`` (default: replies cancelled — never hangs) | ``allowlist``
+  (kind/title of the tracked event + ``_meta`` invocation patterns compared against
+  ``VIBE_ACP_APPROVAL_ALLOWLIST``) | ``allow`` (allow_once first, allow_always
+  only as a fallback).
+- MODELS: ``session/new`` advertises its models via ``configOptions`` (id/category
+  "model"); ``discover_models`` exposes them to the Hermes picker (otherwise falls back
+  to ``fallback_models`` from the env); a ``--model`` known to vibe is actually
+  applied via ``session/set_config_option`` (handled by ACPClient._run_prompt);
+  ``VIBE_ACP_MODEL`` is the default when no model is requested.
 """
 
 from __future__ import annotations
@@ -50,49 +50,49 @@ from providers.base import ProviderProfile
 
 logger = logging.getLogger(__name__)
 
-#: VIBE_HOME posé si l'opérateur n'en a pas défini (bootstrap.sh crée ce dossier).
-#: Chemin propre à l'installation : le fournir via l'environnement VIBE_HOME.
+#: VIBE_HOME set if the operator has not defined one (bootstrap.sh creates this directory).
+#: Installation-specific path: provide it via the VIBE_HOME environment variable.
 DEFAULT_VIBE_HOME = os.environ.get("VIBE_HOME", "")
 
-#: Cold start de vibe-acp sur stockage réseau lent ≈ 16 s pour ``initialize``
-#: (references/runtime-vibe-acp.md §3). ACPClient applique le timeout à la session
-#: entière (initialize + session/new + prompt) : on le planche à 30 s.
+#: Cold start of vibe-acp on slow network storage ≈ 16 s for ``initialize``
+#: (references/runtime-vibe-acp.md §3). ACPClient applies the timeout to the whole
+#: session (initialize + session/new + prompt): we floor it at 30 s.
 MIN_ACP_TIMEOUT_S = 30.0
 
-#: Surpasses opérateur pour pointer un autre binaire/argv sans toucher au code
-#: (champ réel 0.23.3 : process_command_env_vars / process_args_env_var).
+#: Operator overrides to point at another binary/argv without touching the code
+#: (actual 0.23.3 field: process_command_env_vars / process_args_env_var).
 COMMAND_ENV_VARS = ("HERMES_VIBE_ACP_COMMAND",)
 ARGS_ENV_VAR = "HERMES_VIBE_ACP_ARGS"
 
-#: Outils Hermes sans équivalent côté vibe (boucle d'auto-amélioration mémoire/
-#: skills + todo). Vibe a son propre shell/édition/fouille : re-proposer les
-#: outils Hermes qui les doublent ferait refaire à Hermes un travail déjà fini.
+#: Hermes tools with no vibe-side equivalent (memory/skills self-improvement
+#: loop + todo). Vibe has its own shell/editing/search: offering the Hermes
+#: tools that duplicate them again would make Hermes redo work already done.
 DEFAULT_FORWARDED_TOOLS = ("memory", "todo", "skill_manage", "skill_view", "skills_list")
 
-#: Préfixe des noms d'outils projetés (vibe_execute, vibe_read, …) : une ligne
-#: projetée ne doit jamais être prise pour un outil Hermes à dispatcher.
+#: Prefix of projected tool names (vibe_execute, vibe_read, …): a projected
+#: row must never be mistaken for a Hermes tool to dispatch.
 PROJECTED_TOOL_PREFIX = "vibe_"
 _PROJECTED_RESULT_MAX_CHARS = 4000
 _PROJECTED_EVENT_LIMIT = 40
 
-#: Politique d'approbation (env VIBE_ACP_APPROVAL) et allowlist associée
-#: (env VIBE_ACP_APPROVAL_ALLOWLIST, csv minuscule). Le défaut est prudent :
-#: on ne répond « selected » qu'avec une correspondance explicite ou allow forcé.
+#: Approval policy (env VIBE_ACP_APPROVAL) and associated allowlist
+#: (env VIBE_ACP_APPROVAL_ALLOWLIST, lowercase csv). The default is conservative:
+#: we only reply "selected" on an explicit match or a forced allow.
 _APPROVAL_CANCEL, _APPROVAL_ALLOWLIST, _APPROVAL_ALLOW = "cancel", "allowlist", "allow"
 DEFAULT_APPROVAL_ALLOWLIST = ("read", "search", "fetch")
 _ALLOW_OPTION_KINDS = ("allow_once", "allow_always")
 
 
 def route_cli_billing() -> None:
-    """Le CLI vibe facture sur le forfait Vibe, jamais l'API Studio.
+    """The vibe CLI bills against the Vibe plan, never the Studio API.
 
-    L'environnement d'un hôte peut porter ``MISTRAL_API_KEY`` = clé API (Studio) :
-    le process ACP l'hériterait et consommerait le mauvais forfait. Si une clé
-    dédiée CLI est présente (env ``VIBE_ACP_KEY_ENV``, défaut
-    ``MISTRAL_VIBE_API_KEY``), on la fait passer pour ``MISTRAL_API_KEY`` dans
-    TOUT futur spawn ACP (patch idempotent de ``_build_subprocess_env``, la fabrique
-    d'env du client ACP générique). Appelé depuis ``create_client`` : jamais pendant
-    la découverte des providers (agent.* n'est pas encore importable).
+    A host's environment may carry ``MISTRAL_API_KEY`` = API key (Studio):
+    the ACP process would inherit it and consume the wrong plan. If a
+    CLI-dedicated key is present (env ``VIBE_ACP_KEY_ENV``, default
+    ``MISTRAL_VIBE_API_KEY``), it is passed as ``MISTRAL_API_KEY`` to
+    EVERY future ACP spawn (idempotent patch of ``_build_subprocess_env``, the env
+    factory of the generic ACP client). Called from ``create_client``: never during
+    provider discovery (agent.* is not importable yet).
     """
     if getattr(route_cli_billing, "_done", False):  # type: ignore[attr-defined]
         return
@@ -118,7 +118,7 @@ def route_cli_billing() -> None:
     _env_with_cli_billing._vibe_billing = True  # type: ignore[attr-defined]
     acp._build_subprocess_env = _env_with_cli_billing
     route_cli_billing._done = True  # type: ignore[attr-defined]
-    logger.info("vibe-acp: facturation CLI route vers la clé %s (forfait Vibe).", key_name)
+    logger.info("vibe-acp: CLI billing routed to key %s (Vibe plan).", key_name)
 
 
 def _csv_env(name: str, default: tuple[str, ...]) -> frozenset[str]:
@@ -129,11 +129,11 @@ def _csv_env(name: str, default: tuple[str, ...]) -> frozenset[str]:
 
 
 def resolve_forwarded_tools() -> frozenset[str] | None:
-    """Quels outils Hermes sont décrits à vibe via le bridge texte (VIBE_ACP_TOOLS).
+    """Which Hermes tools are described to vibe via the text bridge (VIBE_ACP_TOOLS).
 
-    ``all``/``*`` = tout le toolset Hermes (retourne None, pas de filtrage) ;
-    ``none``/``off`` = rien ; sinon liste csv exacte. Défaut : l'allowlist
-    agent-level (mémoire/todo/skills) — jamais bash/fichiers, déjà couverts par vibe.
+    ``all``/``*`` = the whole Hermes toolset (returns None, no filtering);
+    ``none``/``off`` = nothing; otherwise an exact csv list. Default: the
+    agent-level allowlist (memory/todo/skills) — never bash/files, already covered by vibe.
     """
     raw = os.environ.get("VIBE_ACP_TOOLS", "").strip().lower()
     if not raw:
@@ -146,10 +146,10 @@ def resolve_forwarded_tools() -> frozenset[str] | None:
 
 
 def approval_policy() -> str:
-    """Politique d'approbation ``VIBE_ACP_APPROVAL`` : cancel (défaut) | allowlist | allow.
+    """Approval policy ``VIBE_ACP_APPROVAL``: cancel (default) | allowlist | allow.
 
-    Toute valeur inconnue retombe sur ``cancel`` : le mode headless ne doit jamais
-    approuver par accident, et jamais ne hang (une réponse cancelled clôture le tour).
+    Any unknown value falls back to ``cancel``: headless mode must never
+    approve by accident, and never hang (a cancelled reply closes the turn).
     """
     raw = os.environ.get("VIBE_ACP_APPROVAL", "").strip().lower()
     if raw in (_APPROVAL_ALLOW, "allow_once", "yes", "1", "true"):
@@ -157,7 +157,7 @@ def approval_policy() -> str:
     if raw in (_APPROVAL_ALLOWLIST, "whitelist"):
         return _APPROVAL_ALLOWLIST
     if raw not in ("", _APPROVAL_CANCEL, "deny"):
-        logger.warning("VIBE_ACP_APPROVAL=%r inconnu — politique cancel appliquée.", raw)
+        logger.warning("VIBE_ACP_APPROVAL=%r unknown — cancel policy applied.", raw)
     return _APPROVAL_CANCEL
 
 
@@ -174,7 +174,7 @@ def _filter_forwarded_tools(tools: list[dict[str, Any]] | None, allowed: frozens
 
 
 def _truncate(text: str, limit: int = _PROJECTED_RESULT_MAX_CHARS) -> str:
-    return text if len(text) <= limit else text[:limit] + f"\n… [tronqué, {len(text) - limit} caractères de plus]"
+    return text if len(text) <= limit else text[:limit] + f"\n… [truncated, {len(text) - limit} more characters]"
 
 
 def _tool_update_text(update: dict[str, Any]) -> str:
@@ -191,7 +191,7 @@ def _tool_update_text(update: dict[str, Any]) -> str:
 
 
 def _merge_tool_event(store: dict[str, dict[str, Any]], update: dict[str, Any]) -> None:
-    """Fusionne tool_call / tool_call_update (même toolCallId) → état final ; le dernier champ non vide gagne."""
+    """Merges tool_call / tool_call_update (same toolCallId) → final state; the last non-empty field wins."""
     tcid = str(update.get("toolCallId") or f"tool_{len(store)}")
     entry = store.setdefault(tcid, {"id": tcid})
     for field in ("title", "kind", "status"):
@@ -220,15 +220,15 @@ def _projected_call_id(session_id: str | None, tool_call_id: str, index: int) ->
 
 
 def project_tool_events(tool_events: dict[str, dict[str, Any]], session_id: str | None = None) -> list[dict[str, Any]]:
-    """Projette l'activité outil native de vibe en paires assistant(tool_calls)+tool(résultat) achevés.
+    """Projects vibe's native tool activity as completed assistant(tool_calls)+tool(result) pairs.
 
-    Lignes d'historique uniquement (pattern junie / codex event projector) : épongées
-    dans ``messages`` par agent/provider_projection.py, jamais rejouées par Hermes.
+    History rows only (junie / codex event projector pattern): spliced
+    into ``messages`` by agent/provider_projection.py, never replayed by Hermes.
     """
     projected: list[dict[str, Any]] = []
     for index, ev in enumerate(tool_events.values()):
         if index >= _PROJECTED_EVENT_LIMIT:
-            logger.info("vibe-acp : projection d'activité outil tronquée (%d évènements gardés)", _PROJECTED_EVENT_LIMIT)
+            logger.info("vibe-acp: tool activity projection truncated (%d events kept)", _PROJECTED_EVENT_LIMIT)
             break
         call_id = _projected_call_id(session_id, str(ev.get("id") or ""), index)
         name = _projected_tool_name(ev.get("kind"))
@@ -258,7 +258,7 @@ def project_tool_events(tool_events: dict[str, dict[str, Any]], session_id: str 
         if status and status not in ("completed", "success"):
             content = f"[status {status}]\n{content}".strip()
         if not content:
-            content = f"[status {status or 'inconnu'}] (aucune sortie rapportée)"
+            content = f"[status {status or 'unknown'}] (no output reported)"
 
         projected.append({"role": "assistant", "content": None, "tool_calls": [
             {"id": call_id, "type": "function", "function": {"name": name, "arguments": arguments}}]})
@@ -267,7 +267,7 @@ def project_tool_events(tool_events: dict[str, dict[str, Any]], session_id: str 
 
 
 def _choose_allow_option(options: list[dict[str, Any]]) -> str | None:
-    """optionId à approuver : allow_once d'abord, allow_always seulement si aucun one-shot."""
+    """optionId to approve: allow_once first, allow_always only if there is no one-shot option."""
     opts = [o for o in options if isinstance(o, dict)]
     for kind in _ALLOW_OPTION_KINDS:
         for opt in opts:
@@ -278,8 +278,8 @@ def _choose_allow_option(options: list[dict[str, Any]]) -> str | None:
 
 def _permission_match_keys(params: dict[str, Any], options: list[dict[str, Any]],
                            tracked: dict[str, dict[str, Any]]) -> set[str]:
-    """Tokens comparables d'une demande d'approbation : kind/title de l'évènement
-    suivi (même toolCallId) + patterns d'invocation annoncés dans ``_meta.required_permissions``."""
+    """Comparable tokens of an approval request: kind/title of the tracked
+    event (same toolCallId) + invocation patterns announced in ``_meta.required_permissions``."""
     keys: set[str] = set()
     tcid = str((params.get("toolCall") or {}).get("toolCallId") or "")
     if (event := tracked.get(tcid)):
@@ -297,7 +297,7 @@ def _permission_match_keys(params: dict[str, Any], options: list[dict[str, Any]]
 
 
 def _allowlist_matches(keys: set[str], allowlist: Iterable[str]) -> bool:
-    """kind exact dans l'allowlist, ou jeton de l'allowlist trouvé en sous-chaîne d'un titre/pattern."""
+    """Exact kind in the allowlist, or an allowlist token found as a substring of a title/pattern."""
     allowed = {a.strip().lower() for a in allowlist if a.strip()}
     for key in keys:
         if key in allowed:
@@ -309,8 +309,8 @@ def _allowlist_matches(keys: set[str], allowlist: Iterable[str]) -> bool:
 
 
 class _TurnState:
-    """État d'un tour, porté en thread-local : un tour = un appel synchrone
-    create() → _run_prompt → boucle _handle_server_message, tout sur le même thread."""
+    """Per-turn state, kept thread-local: one turn = one synchronous call
+    create() → _run_prompt → _handle_server_message loop, all on the same thread."""
 
     def __init__(self) -> None:
         self.tool_events: dict[str, dict[str, Any]] = {}
@@ -319,21 +319,21 @@ class _TurnState:
 
 
 class VibeACPProfile(ProviderProfile):
-    """Mistral Vibe v3.x piloté en ACP (external process) — M1 mono-tour + M2."""
+    """Mistral Vibe v3.x driven over ACP (external process) — M1 single turn + M2."""
 
     def create_client(self, **client_kwargs: Any) -> Any:
         route_cli_billing()
-        # vibe respecte VIBE_HOME (vibe/utils/vibe_home.py) et lit $VIBE_HOME/.env ;
-        # ne pas décraser une valeur déjà posée par l'opérateur ou le wrapper de profil.
+        # vibe honours VIBE_HOME (vibe/utils/vibe_home.py) and reads $VIBE_HOME/.env;
+        # do not overwrite a value already set by the operator or the profile wrapper.
         os.environ.setdefault("VIBE_HOME", DEFAULT_VIBE_HOME)
         client_kwargs.setdefault("command", "vibe-acp")
         client_kwargs.setdefault("base_url", "acp://vibe")
         return _vibe_client_class()(**client_kwargs)
 
     def discover_models(self, **kwargs: Any) -> list[dict[str, Any]] | None:
-        """Catalogue live du picker : les ``configOptions`` (configId « model ») annoncés
-        par ``session/new`` de vibe — sans aucun appel d'inférence. ``None`` = repli sur
-        ``fallback_models`` (VIBE_ACP_MODEL / VIBE_REVIEW_MODEL depuis l'env)."""
+        """Live catalogue for the picker: the ``configOptions`` (configId "model") advertised
+        by vibe's ``session/new`` — without any inference call. ``None`` = fall back to
+        ``fallback_models`` (VIBE_ACP_MODEL / VIBE_REVIEW_MODEL from the env)."""
         try:
             from agent.acp_client import _model_config_option
 
@@ -357,14 +357,14 @@ class VibeACPProfile(ProviderProfile):
                         row["note"] = str(entry["description"])
                     rows.append(row)
             return rows or None
-        except Exception as exc:  # pas de clé, binaire absent, cold start > timeout → repli
-            logger.debug("vibe-acp discover_models indisponible: %s", exc)
+        except Exception as exc:  # no key, missing binary, cold start > timeout → fallback
+            logger.debug("vibe-acp discover_models unavailable: %s", exc)
             return None
 
 
 def _vibe_client_class():
-    """Construit la sous-classe d'ACPClient (import différé : plugins/* ne doit pas
-    importer agent/* pendant la découverte des providers)."""
+    """Builds the ACPClient subclass (deferred import: plugins/* must not
+    import agent/* during provider discovery)."""
     from agent.acp_client import (
         ACPClient,
         _effective_timeout,
@@ -378,13 +378,13 @@ def _vibe_client_class():
         render_tool_bridge_sections as _render_tool_bridge_sections,
     )
 
-    # Mot-clé du bridge texte (balise OpenAI reconstituée pour éviter tout
-    # littéral XML ambigu dans ce fichier).
+    # Text bridge keyword (OpenAI tag reassembled to avoid any
+    # ambiguous XML literal in this file).
     _TC_OPEN, _TC_CLOSE = "<" + "tool_call" + ">", "<" + "/" + "tool_call" + ">"
 
-    # Préambule spécifique vibe : vibe est un agent autonome qui a SES outils ; on ne
-    # lui demande de router par la balise texte QUE les outils Hermes qu'il ne peut
-    # pas exécuter lui-même (allowlist VIBE_ACP_TOOLS pré-filtrée en amont).
+    # Vibe-specific preamble: vibe is an autonomous agent with ITS OWN tools; we only
+    # ask it to route through the text tag the Hermes tools it cannot
+    # run itself (VIBE_ACP_TOOLS allowlist pre-filtered upstream).
     _PREAMBLE = (
         "You are being used as the active ACP coding agent backend for Hermes.",
         "Use YOUR OWN tools (file edit, bash, search) to complete the task directly.",
@@ -403,17 +403,17 @@ def _vibe_client_class():
         args_env_var = ARGS_ENV_VAR
         marker_base_url = "acp://vibe"
         label = "Vibe ACP"
-        # Message additionnel quand vibe répond l'erreur ACP -32000 (auth requise).
+        # Additional message when vibe replies with ACP error -32000 (auth required).
         auth_required_hint = (
-            "Chemin headless : MISTRAL_API_KEY dans l'environnement du subprocess "
-            "ou $VIBE_HOME/.env — la méthode ACP 'browser-auth' (OAuth Studio) exige un navigateur."
+            "Headless path: MISTRAL_API_KEY in the subprocess environment "
+            "or $VIBE_HOME/.env — the ACP 'browser-auth' method (Studio OAuth) requires a browser."
         )
 
         def __init__(self, **kwargs: Any) -> None:
             super().__init__(**kwargs)
             self._tl = threading.local()
 
-        # ── M2 : prompt façonné (défaut modèle env + allowlist outillage) ──────
+        # ── M2: shaped prompt (env model default + tooling allowlist) ─────────
         def _format_prompt(self, messages: list[dict[str, Any]] | None, model: str | None,
                            tools: list[dict[str, Any]] | None, tool_choice: Any) -> str:
             sections: list[str] = [*_PREAMBLE, *_render_tool_bridge_sections(tools, tool_choice)]
@@ -431,15 +431,15 @@ def _vibe_client_class():
                                     messages: list[dict[str, Any]] | None = None,
                                     timeout: Any = None, tools: list[dict[str, Any]] | None = None,
                                     tool_choice: Any = None, stream: bool = False, **_: Any) -> Any:
-            # Cold start stockage lent : ne jamais laisser un timeout < MIN_ACP_TIMEOUT_S
-            # tuer initialize (le champ ProviderProfile n'existe pas, on clamp ici).
+            # Slow-storage cold start: never let a timeout < MIN_ACP_TIMEOUT_S
+            # kill initialize (the ProviderProfile field does not exist, so we clamp here).
             timeout_seconds = max(_effective_timeout(timeout), MIN_ACP_TIMEOUT_S)
-            # Garde anti-boucle (VIBE_ACP_MAX_TURN_S, défaut 480 s) : un tour qui
-            # tourne sans produire est tué par groupe (watchdog armé dans _handle_server_message).
+            # Anti-loop guard (VIBE_ACP_MAX_TURN_S, default 480 s): a turn that
+            # runs without producing is killed by process group (watchdog armed in _handle_server_message).
             max_turn = float(os.environ.get("VIBE_ACP_MAX_TURN_S", "480"))
             timeout_seconds = min(timeout_seconds, max_turn) if max_turn > 0 else timeout_seconds
-            # Défaut modèle : VIBE_ACP_MODEL quand Hermes ne demande rien (ou envoie le
-            # placeholder). Un id demandé passe par session/set_config_option (base).
+            # Model default: VIBE_ACP_MODEL when Hermes requests nothing (or sends the
+            # placeholder). A requested id goes through session/set_config_option (base).
             requested = str(model or "").strip()
             if not requested or requested == self.placeholder_model:
                 requested = os.environ.get("VIBE_ACP_MODEL", "").strip() or self.placeholder_model
@@ -470,18 +470,18 @@ def _vibe_client_class():
                 usage=SimpleNamespace(prompt_tokens=0, completion_tokens=0, total_tokens=0,
                                       prompt_tokens_details=SimpleNamespace(cached_tokens=0)),
                 model=requested or self.placeholder_model,
-                # Lignes d'historique « déjà accomplies » épongées par Hermes
+                # "Already completed" history rows spliced in by Hermes
                 # (agent/provider_projection.splice_provider_projection).
                 hermes_projected_messages=project_tool_events(state.tool_events, state.session_id or None),
                 hermes_provider_tool_iterations=sum(
                     1 for ev in state.tool_events.values()
                     if str(ev.get("status")) in ("completed", "success")),
-                # Journal local des décisions d'approbation du tour (preuve de test, sans clé).
+                # Local log of the turn's approval decisions (test evidence, no key).
                 vibe_approval_decisions=list(state.approvals),
             )
             return _completion_to_stream_chunks(completion) if stream else completion
 
-        # ── M2 : notifications entrantes + politique d'approbation ─────────────
+        # ── M2: incoming notifications + approval policy ──────────────────────
         def _handle_server_message(self, msg, *, process, cwd, text_parts, reasoning_parts,
                                    allow_file_requests=True):
             method = msg.get("method")
@@ -503,7 +503,7 @@ def _vibe_client_class():
                     update = params.get("update") or {}
                     if update.get("sessionUpdate") in ("tool_call", "tool_call_update"):
                         _merge_tool_event(state.tool_events, update)
-                # le super consomme agent_message_chunk / agent_thought_chunk
+                # the superclass consumes agent_message_chunk / agent_thought_chunk
                 return super()._handle_server_message(
                     msg, process=process, cwd=cwd, text_parts=text_parts,
                     reasoning_parts=reasoning_parts, allow_file_requests=allow_file_requests)
@@ -514,7 +514,7 @@ def _vibe_client_class():
                     response = _jsonrpc_result(msg.get("id"),
                                                {"outcome": {"outcome": "selected", "optionId": option_id}})
                 else:
-                    # cancel est LA réponse propre headless : vibe enchaîne, jamais de hang.
+                    # cancel is THE clean headless reply: vibe carries on, never hangs.
                     response = _jsonrpc_result(msg.get("id"), {"outcome": {"outcome": "cancelled"}})
                 if process.stdin is not None:
                     process.stdin.write(json.dumps(response) + "\n")
@@ -529,7 +529,7 @@ def _vibe_client_class():
             proc = getattr(state, "proc", None)
             if proc is None or proc.poll() is not None:
                 return
-            logger.warning("vibe-acp: watchdog %ss atteint sans fin de tour — kill du groupe (évènements vus: %d)",
+            logger.warning("vibe-acp: watchdog %ss reached without end of turn — killing the process group (events seen: %d)",
                            int(limit), len(state.tool_events))
             try:
                 os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
@@ -566,7 +566,7 @@ register_provider(
     VibeACPProfile(
         name="vibe-acp",
         display_name="Mistral Vibe (ACP)",
-        description="Mistral Vibe CLI comme cerveau de code via ACP (JSON-RPC sur stdio)",
+        description="Mistral Vibe CLI as a coding brain via ACP (JSON-RPC over stdio)",
         auth_type="external_process",
         base_url="acp://vibe",
         env_vars=("MISTRAL_API_KEY", "VIBE_HOME"),
@@ -574,13 +574,13 @@ register_provider(
         process_args=(),
         process_command_env_vars=COMMAND_ENV_VARS,
         process_args_env_var=ARGS_ENV_VAR,
-        supports_health_check=False,    # pas d'endpoint HTTP derrière acp://
-        supports_model_listing=False,   # catalogue live = configOptions vibe (discover_models)
+        supports_health_check=False,    # no HTTP endpoint behind acp://
+        supports_model_listing=False,   # live catalogue = vibe configOptions (discover_models)
         hidden=False,
-        # Repli du picker quand le catalogue live est injoignable : ids propres à
-        # chaque installation, fournis par l'environnement (VIBE_ACP_MODEL = défaut
-        # économique, VIBE_REVIEW_MODEL = second). Sans ces vars, pas de repli —
-        # vibe reste sur son défaut de session.
+        # Picker fallback when the live catalogue is unreachable: ids specific to
+        # each installation, supplied by the environment (VIBE_ACP_MODEL = economy
+        # default, VIBE_REVIEW_MODEL = second). Without these vars, no fallback —
+        # vibe stays on its session default.
         fallback_models=tuple(m for m in (os.environ.get("VIBE_ACP_MODEL"),
                                           os.environ.get("VIBE_REVIEW_MODEL")) if m),
         model_aliases={},

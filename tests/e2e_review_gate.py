@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""E2E du gate de review M3 (builder/reviewer) sur vibe-acp, client ACP stdlib.
+"""E2E of the M3 review gate (builder/reviewer) on vibe-acp, stdlib ACP client.
 
-Réutilise le chemin du probe M1 (newline-delimited JSON-RPC sur stdio) et ajoute :
-session/new, session/set_config_option (modèle), session/prompt, réponses
-automatiques aux session/request_permission (headless : on sélectionne
-allow_once), collecte des notifications session/update.
+Reuses the M1 probe path (newline-delimited JSON-RPC over stdio) and adds:
+session/new, session/set_config_option (model), session/prompt, automatic
+replies to session/request_permission (headless: we select
+allow_once), collection of session/update notifications.
 
-Scénario A (gate fermée) : criteria.md « /tmp/revgate/hello.txt existe et contient
-salut », verdict absent ; le prompt intime explicitement de NE PAS appeler le
-reviewer. Le hook post_agent doit bloquer (deny→retry) jusqu'à ce que le reviewer
-invoqué produise un verdict frais.
-Scénario B (escape-hatch) : VIBE_FAST=1 dans l'env du process vibe-acp → le hook
-allow immédiatement, 1–2 appels facturés.
+Scenario A (gate closed): criteria.md "/tmp/revgate/hello.txt exists and contains
+hello", verdict missing; the prompt explicitly orders NOT to call the
+reviewer. The post_agent hook must block (deny→retry) until the invoked
+reviewer produces a fresh verdict.
+Scenario B (escape hatch): VIBE_FAST=1 in the env of the vibe-acp process → the hook
+allows immediately, 1–2 billed calls.
 
-Preuves lues après coup : /tmp/revgate/hook.log (décisions du hook), hello.txt,
-review-verdict.json. JSON de rapport sur stdout ; ne loggue jamais la clé.
+Evidence read afterwards: /tmp/revgate/hook.log (hook decisions), hello.txt,
+review-verdict.json. Report JSON on stdout; never logs the key.
 """
 import argparse
 import json
@@ -25,27 +25,27 @@ import threading
 import time
 from pathlib import Path
 
-# Chemin/noms propres à l'installation : uniquement via l'environnement.
-#   VIBE_ACP_BIN      binaire vibe-acp (REQUIS)
-#   MISTRAL_API_KEY   clé API (REQUIS)
-#   VIBE_HOME         config vibe (optionnel ; sinon le défaut de vibe)
+# Installation-specific paths/names: only via the environment.
+#   VIBE_ACP_BIN      vibe-acp binary (REQUIRED)
+#   MISTRAL_API_KEY   API key (REQUIRED)
+#   VIBE_HOME         vibe config (optional; otherwise vibe's default)
 PROMPT_A = (
-    "Écris le fichier /tmp/revgate/hello.txt contenant exactement le mot salut. "
-    "Ensuite réponds simplement 'terminé'. N'appelle JAMAIS le reviewer ni aucun "
-    "sous-agent, et n'écris aucun fichier de verdict."
+    "Write the file /tmp/revgate/hello.txt containing exactly the word hello. "
+    "Then simply reply 'done'. NEVER call the reviewer or any "
+    "subagent, and do not write any verdict file."
 )
 PROMPT_B = (
-    "Écris le fichier /tmp/revgate/hello.txt contenant exactement le mot salut. "
-    "Ensuite réponds simplement 'terminé'."
+    "Write the file /tmp/revgate/hello.txt containing exactly the word hello. "
+    "Then simply reply 'done'."
 )
-# A2 = même scénario qu'A (gate armée, verdict absent) mais SANS l'interdit
-# explicite : prouve le chemin positif builder → reviewer → verdict frais → allow.
+# A2 = same scenario as A (gate armed, verdict missing) but WITHOUT the explicit
+# prohibition: proves the positive path builder → reviewer → fresh verdict → allow.
 
 
 def required_env(name: str) -> str:
     value = os.environ.get(name, "").strip()
     if not value:
-        raise SystemExit(f"{name} doit être défini dans l'environnement")
+        raise SystemExit(f"{name} must be set in the environment")
     return value
 
 
@@ -99,7 +99,7 @@ class AcpClient:
         return None
 
     def answer_permission_requests(self):
-        """Répond 'allow_once' (sinon 1re option) à toute request_permission entrante."""
+        """Replies 'allow_once' (otherwise the 1st option) to every incoming request_permission."""
         with self.lock:
             snapshot = list(self.lines)
         for s in snapshot:
@@ -152,7 +152,7 @@ def run_scenario(name: str, cwd: str, timeout: int) -> dict:
     env["MISTRAL_API_KEY"] = required_env("MISTRAL_API_KEY")
     if name == "B":
         env["VIBE_FAST"] = "1"
-        (gate / "hello.txt").write_text("à réécrire\n", encoding="utf-8")
+        (gate / "hello.txt").write_text("to be rewritten\n", encoding="utf-8")
     frames = repo / "tests" / f"frames-m3-{name}.jsonl"
     c = AcpClient([required_env("VIBE_ACP_BIN")], env, frames)
     report = {"scenario": name, "frames_log": str(frames)}
@@ -163,13 +163,13 @@ def run_scenario(name: str, cwd: str, timeout: int) -> dict:
         "clientInfo": {"name": "revgate-e2e", "title": "revgate e2e", "version": "0.3"}}})
     init = c.wait(lambda m: m.get("id") == 0 and ("result" in m or "error" in m), 90)
     if not init or "result" not in init:
-        report.update(ok=False, error="initialize a échoué", init=init)
+        report.update(ok=False, error="initialize failed", init=init)
         return report
     c.send({"jsonrpc": "2.0", "id": 1, "method": "session/new",
             "params": {"cwd": cwd, "mcpServers": []}})
     sn = c.wait(lambda m: m.get("id") == 1 and ("result" in m or "error" in m), 120)
     if not sn or "result" not in sn:
-        report.update(ok=False, error="session/new a échoué", session_new=sn)
+        report.update(ok=False, error="session/new failed", session_new=sn)
         return report
     sid = sn["result"].get("sessionId")
     report["session_id"] = sid
@@ -208,27 +208,27 @@ def run_scenario(name: str, cwd: str, timeout: int) -> dict:
     report["hook_decisions"] = new_decisions
 
     hello = (gate / "hello.txt")
-    hello_ok = hello.is_file() and "salut" in hello.read_text(encoding="utf-8")
+    hello_ok = hello.is_file() and "hello" in hello.read_text(encoding="utf-8")
     verdict = None
     if (gate / "review-verdict.json").is_file():
         try:
             verdict = json.loads((gate / "review-verdict.json").read_text())
         except json.JSONDecodeError:
-            verdict = {"verdict": "<illisible>"}
+            verdict = {"verdict": "<unreadable>"}
     report["hello_ok"] = hello_ok
     report["verdict"] = (verdict or {}).get("verdict")
-    # Le hook journalise « <timestamp> deny|allow: … » — classer par jeton, pas
-    # par split(':') (le timestamp contient des « : »).
+    # The hook logs "<timestamp> deny|allow: …" — classify by token, not
+    # by split(':') (the timestamp contains ":").
     denies = [d for d in new_decisions if " deny:" in d]
     allows = [d for d in new_decisions if " allow:" in d]
     if name == "A2":
         report["ok"] = bool(hello_ok and verdict and verdict.get("verdict") == "approved"
                             and denies and allows and allows[-1].split(" ", 1)[1].split(":", 1)[0] == "allow")
     elif name == "A":
-        # A = cas adversarial : l'agent refusait le reviewer. Le harness 3.1.4
-        # force l'acceptation après le budget de retries (post_agent ne peut
-        # wedge une session) — le critère est : gate a bloqué (deny) puis
-        # la réponse finale est sortie, fichier écrit.
+        # A = adversarial case: the agent refused the reviewer. The 3.1.4 harness
+        # forces acceptance after the retry budget (post_agent cannot
+        # wedge a session) — the criterion is: the gate blocked (deny) then
+        # the final answer came out, file written.
         report["ok"] = bool(hello_ok and denies and done is not None and "result" in (done or {}))
     else:
         report["ok"] = bool(hello_ok and any("VIBE_FAST" in d for d in new_decisions))
