@@ -21,16 +21,18 @@ Hermes profile                      vibe-acp (subprocess stdio)
 
 | Variable | Default | Role |
 |---|---|---|
-| `VIBE_ACP_BIN` | `vibe-acp` | ACP binary launched as a subprocess |
-| `VIBE_ACP_COMMAND` / `VIBE_ACP_ARGS` | — | full command/args override |
+| `HERMES_VIBE_ACP_COMMAND` / `HERMES_VIBE_ACP_ARGS` | `vibe-acp` / none | command/args override for the ACP subprocess (otherwise `vibe-acp` from `PATH`) |
+| `VIBE_ACP_BIN` | — | binary used by `discover_models` when `HERMES_VIBE_ACP_COMMAND` is unset, and by the tests |
 | `VIBE_HOME` | `~/.vibe` | Vibe config directory (key: `$VIBE_HOME/.env`) |
-| `MISTRAL_API_KEY` | — | API key (the subprocess's one is authoritative) |
+| `MISTRAL_API_KEY` | — | API key; optional if vibe already knows one (`$VIBE_HOME/.env` or the OS keychain entry written by vibe's own login). The subprocess's one is authoritative |
+| `VIBE_ACP_KEY_ENV` | `MISTRAL_VIBE_API_KEY` | name of an env var holding a CLI-plan key; if set, it is passed to vibe as `MISTRAL_API_KEY` |
 | `VIBE_ACP_MODEL` | — | id of the economy model (session default) |
 | `VIBE_REVIEW_MODEL` | — | id of the review model |
 | `VIBE_ACP_TOOLS` | agent-level allowlist | Hermes tools exposed to vibe via the text bridge: `all`, `none` or a csv list (`memory,todo,…`); never bash by default (vibe has its own shell) |
 | `VIBE_ACP_APPROVAL` | `cancel` | policy for incoming `session/request_permission`: `cancel` (replies cancelled, never hangs), `allowlist` (via `VIBE_ACP_APPROVAL_ALLOWLIST`), `allow` (allow_once first) |
 | `VIBE_ACP_APPROVAL_ALLOWLIST` | `read,search,fetch` | tokens compared against the kind/title of the tracked event and the `_meta.required_permissions` invocation patterns |
 | `VIBE_ACP_DISCOVER_TIMEOUT` | `60` | cap (s) for the picker's live catalogue (`configOptions` via `session/new`, no inference) |
+| `VIBE_ACP_MAX_TURN_S` | `480` | watchdog per turn (s); a turn that runs longer is killed (`0` = off) |
 | `VIBE_VENV` / `VIBE_PINNED_VERSION` | — | install bootstrap target |
 | `VIBE_FAST` | unset | `1` = bypasses the review gate |
 | `F` | required | persistent root for `scripts/bootstrap.sh` |
@@ -82,7 +84,8 @@ the `assets/vibe/` templates use `__VIBE_*__` placeholders resolved by
 - `initialize` succeeds **without a key**; `session/new` without a key → `-32000 Missing API
   key for mistral provider` and the **process survives** (never wait for it to die).
 - `authMethods` only advertises `browser-auth` (unsuitable for headless) → the headless path
-  is `MISTRAL_API_KEY` (subprocess env or `$VIBE_HOME/.env`).
+  is `MISTRAL_API_KEY` (subprocess env, `$VIBE_HOME/.env`, or the OS keychain entry
+  `ai.mistral.vibe` that vibe's own login writes — seen in vibe 3.0.2).
 - Model selection: only `session/set_config_option` `configId="model"`.
 - Hooks: stdin JSON `{hook_event_name, session_id, transcript_path, cwd,
   agent_name, turn_id, response_text}`; reply exit 0 + `{decision, reason,

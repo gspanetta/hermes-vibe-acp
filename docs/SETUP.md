@@ -4,8 +4,10 @@
 
 - Hermes >= 0.23.3 (generic ACP client `ACPClient`).
 - Python 3.12+ for the vibe runtime venv.
-- A Mistral API key (Studio): the **classic API key** works in
-  third-party harnesses; Vibe subscription keys are restricted to the official CLI.
+- A Mistral key that vibe can find. If you already logged in with `vibe` itself,
+  nothing else is needed: vibe stores the key in the OS keychain (service
+  `ai.mistral.vibe`) and `vibe-acp` reads it from there. Otherwise provide
+  `MISTRAL_API_KEY` (environment or `$VIBE_HOME/.env`).
 
 ## 1. Install the vibe runtime
 
@@ -25,13 +27,14 @@ container entrypoint, verification cron).
 export VIBE_HOME=$F/.vibe
 export VIBE_ACP_MODEL=<economy-model-id>
 export VIBE_REVIEW_MODEL=<review-model-id>
-export MISTRAL_API_KEY=***           # or via $VIBE_HOME/.env
+export MISTRAL_API_KEY=***           # only if vibe has no key yet (keychain or $VIBE_HOME/.env)
 bash scripts/install-vibe-config.sh
 ```
 
 `install-vibe-config.sh` resolves the `__VIBE_*__` placeholders of the
-`assets/vibe/` templates into `$VIBE_HOME/`. No browser required: ACP reads the key
-from the subprocess environment or `$VIBE_HOME/.env`.
+`assets/vibe/` templates into `$VIBE_HOME/`. It **overwrites** an existing
+`$VIBE_HOME/config.toml`, so back yours up first. No browser required: ACP reads the key
+from the subprocess environment, `$VIBE_HOME/.env` or the OS keychain.
 
 ## 3. Register the provider in Hermes
 
@@ -39,8 +42,9 @@ Copy this directory into `$HERMES_HOME/plugins/model-providers/vibe-acp/`
 (or `$HERMES_HOME/profiles/<profile>/plugins/model-providers/vibe-acp/` per profile).
 The provider shows up in the picker (`--provider vibe-acp`).
 
-Variables consumed by the plugin: `VIBE_ACP_BIN` (or `VIBE_ACP_COMMAND` +
-`VIBE_ACP_ARGS`), `VIBE_HOME`, `MISTRAL_API_KEY`; tooling/approvals bridge:
+Variables consumed by the plugin: `HERMES_VIBE_ACP_COMMAND` +
+`HERMES_VIBE_ACP_ARGS` (otherwise `vibe-acp` from `PATH`), `VIBE_HOME`,
+`MISTRAL_API_KEY` (optional, see prerequisites); tooling/approvals bridge:
 `VIBE_ACP_TOOLS`, `VIBE_ACP_APPROVAL`, `VIBE_ACP_APPROVAL_ALLOWLIST`,
 `VIBE_ACP_DISCOVER_TIMEOUT` (full table in SPEC.md).
 

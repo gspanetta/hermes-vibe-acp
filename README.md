@@ -16,13 +16,74 @@ F=$HOME/.local/share/hermes-vibe-acp bash scripts/bootstrap.sh
 
 # 2. Headless vibe config (replaces the placeholders with your models)
 export VIBE_ACP_MODEL=<economy-model> VIBE_REVIEW_MODEL=<review-model>
-export MISTRAL_API_KEY=<api-key>
+export MISTRAL_API_KEY=<api-key>   # only if vibe is not logged in yet
 bash scripts/install-vibe-config.sh
 
 # 3. Register the provider in Hermes
 cp -r . $HERMES_HOME/plugins/model-providers/vibe-acp/
 hermes -p <profile> --provider vibe-acp --model <economy-model> -z "ping"
 ```
+
+## Setup with an existing Vibe and Hermes install
+
+If `vibe` is already installed and logged in, and Hermes is already installed,
+skip `bootstrap.sh` (it builds a venv you do not need) and do only this:
+
+1. **Check the prerequisites.**
+   - `hermes --version` shows 0.23.3 or newer.
+   - `which vibe-acp` finds the binary in the `PATH` that Hermes runs with.
+     If not, set `HERMES_VIBE_ACP_COMMAND=/full/path/to/vibe-acp` for Hermes.
+   - `vibe --version` shows 3.1.4 or newer (the version this repo was verified
+     against); older versions may work but are untested.
+
+2. **The key: usually nothing to do.** `vibe`'s own login stores the key in the
+   OS keychain (service `ai.mistral.vibe`) and `vibe-acp` reads it from there.
+   Set `MISTRAL_API_KEY` only if vibe has no key yet, or if Hermes runs as a
+   background service that is not allowed to read the keychain (vibe then fails
+   with "Can't read … from the system keyring").
+
+3. **Install the plugin into Hermes.** Only two files are needed:
+   ```bash
+   mkdir -p ~/.hermes/plugins/model-providers/vibe-acp
+   cp plugin.yaml __init__.py ~/.hermes/plugins/model-providers/vibe-acp/
+   ```
+   Use `$HERMES_HOME` instead of `~/.hermes` if you set it, or
+   `~/.hermes/profiles/<profile>/plugins/model-providers/vibe-acp/` for a single
+   profile. Restart a running Hermes gateway so it discovers the plugin.
+
+4. **Decide the approval policy.** Vibe's default policy (`accept-edits`) applies
+   file edits on its own but asks before shell commands. The plugin answers those
+   requests with `cancelled` by default, so vibe cannot run bash. To allow it, set
+   for Hermes:
+   ```bash
+   export VIBE_ACP_APPROVAL=allow
+   ```
+   or `VIBE_ACP_APPROVAL=allowlist` with `VIBE_ACP_APPROVAL_ALLOWLIST=...` for
+   selected tools only.
+
+5. **Optional: default model.** Without `--model`, vibe uses its own
+   `active_model`. To set the default from Hermes' side, and to get a model list
+   in the picker even when vibe cannot be reached, set `VIBE_ACP_MODEL` (and
+   optionally `VIBE_REVIEW_MODEL`) for Hermes.
+
+6. **Test.**
+   ```bash
+   hermes --provider vibe-acp -z "ping"
+   ```
+   Add `-p <profile>` and `--model <model-id>` as needed. "Mistral Vibe (ACP)" should
+   also appear in the model picker.
+
+7. **Optional: builder/reviewer agents and review gate.**
+   `scripts/install-vibe-config.sh` **overwrites** `$VIBE_HOME/config.toml`
+   (and writes `hooks.toml` and `agents/`). Back up your config first:
+   ```bash
+   cp ~/.vibe/config.toml ~/.vibe/config.toml.bak
+   VIBE_HOME=~/.vibe VIBE_ACP_MODEL=<model-id> VIBE_REVIEW_MODEL=<model-id> \
+     bash scripts/install-vibe-config.sh
+   ```
+   Note that this config sets `default_approval_policy = "auto-approve"`.
+   The gate stays inactive until you arm it with `scripts/revgate-init.sh`
+   (see [docs/REVIEW-GATE.md](docs/REVIEW-GATE.md)).
 
 Details: [docs/SETUP.md](docs/SETUP.md) · Review gate: [docs/REVIEW-GATE.md](docs/REVIEW-GATE.md) · Multi-packet/parallelism: [docs/MULTI-PACKET.md](docs/MULTI-PACKET.md) ·
 Specification & known pitfalls: [SPEC.md](SPEC.md)
